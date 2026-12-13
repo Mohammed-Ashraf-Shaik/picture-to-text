@@ -1,10 +1,11 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PicText — Instant Picture to Copy-Ready Text</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="{% static 'styles.css' %}" />
 </head>
 <body>
   <div id="globalDropOverlay" class="global-drop-overlay hidden" aria-hidden="true">
@@ -18,6 +19,22 @@
       <p>Supports JPG, PNG, WEBP, AVIF, BMP, TIFF, GIF, SVG, ICO &amp; more</p>
     </div>
   </div>
+
+  <!-- Saved PostgreSQL History Drawer -->
+  <div id="historyBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="historyDrawer" class="history-drawer hidden" aria-label="Saved OCR History">
+    <div class="drawer-header">
+      <div>
+        <h2>Saved History</h2>
+        <span class="subtitle">Stored in PostgreSQL &middot; Search inside any past picture</span>
+      </div>
+      <button id="closeHistoryBtn" class="btn btn-icon-sm" type="button" title="Close">×</button>
+    </div>
+    <div class="drawer-search">
+      <input id="historySearchInput" type="search" placeholder="Search saved pictures or extracted text..." />
+    </div>
+    <div id="historyList" class="history-list"></div>
+  </aside>
 
   <header class="topbar">
     <div class="brand">
@@ -35,6 +52,14 @@
 
     <div class="topbar-actions">
       <span id="statusBadge" class="status-badge">Ready</span>
+
+      <button id="historyBtn" class="btn btn-secondary" type="button" title="Browse saved OCR history in PostgreSQL">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10" />
+          <polyline points="12 6 12 12 16 14" />
+        </svg>
+        <span>History <span id="historyCountBadge" class="count-pill">0</span></span>
+      </button>
 
       <label class="lang-picker" title="OCR Recognition Language">
         <span>Lang</span>
@@ -112,11 +137,11 @@
       <div id="queueBar" class="queue-bar">
         <div id="queueList" class="queue-list"></div>
         <div class="queue-actions">
-          <button id="copyAllQueueBtn" class="btn btn-secondary btn-sm hidden" type="button" title="Copy text from all uploaded pictures">
+          <button id="copyAllQueueBtn" class="btn btn-secondary btn-sm hidden" type="button" title="Copy text from all loaded pictures">
             Copy All Pictures
           </button>
-          <button id="clearQueueBtn" class="btn btn-ghost btn-sm" type="button" title="Clear all pictures">
-            Clear
+          <button id="clearQueueBtn" class="btn btn-ghost btn-sm" type="button" title="Clear workspace view (saved items remain in History)">
+            Clear View
           </button>
         </div>
       </div>
@@ -254,6 +279,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="/static/app.js"></script>
+  <script src="{% static 'app.js' %}"></script>
 </body>
 </html>

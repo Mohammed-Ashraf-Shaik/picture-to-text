@@ -257,6 +257,7 @@ def process_image_bytes(
     rotate: int = 0,
     language: str = "auto",
     page: int = 0,
+    include_data_url: bool = True,
 ) -> dict[str, Any]:
     """Decode any supported image, run OCR, and return text + boxes + PNG preview."""
     t0 = time.perf_counter()
@@ -282,11 +283,15 @@ def process_image_bytes(
 
     disp_w, disp_h = rgb_img.size
 
-    # Create preview PNG data URL so any format (TIFF, BMP, AVIF, TGA, PPM, ICO...) renders in browser
+    # Create preview PNG so any format (TIFF, BMP, AVIF, TGA, PPM, ICO...) renders in browser
     preview_buf = io.BytesIO()
     rgb_img.save(preview_buf, format="PNG", optimize=False)
-    preview_b64 = base64.b64encode(preview_buf.getvalue()).decode("ascii")
-    preview_data_url = f"data:image/png;base64,{preview_b64}"
+    preview_png_bytes = preview_buf.getvalue()
+    preview_data_url = (
+        f"data:image/png;base64,{base64.b64encode(preview_png_bytes).decode('ascii')}"
+        if include_data_url
+        else ""
+    )
 
     ocr_img, scale_x, scale_y = _prepare_ocr_image(
         rgb_img,
@@ -328,4 +333,5 @@ def process_image_bytes(
         "lines": lines,
         "duration_ms": elapsed_ms,
         "preview_data_url": preview_data_url,
+        "preview_png_bytes": preview_png_bytes,
     }

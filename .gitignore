@@ -4,5 +4,9 @@ __pycache__/
 .venv/
 venv/
 env/
+.env
+media/
+staticfiles/
+*.sqlite3
 .DS_Store
 Thumbs.db

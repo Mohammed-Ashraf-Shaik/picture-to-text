@@ -4,16 +4,26 @@
   const state = {
     items: [],
     activeId: null,
+    history: [],
     view: "editor", // "editor" | "lines"
     zoom: 1, // 1 = fit
     showOverlay: true,
     mono: false,
     language: "auto",
     search: "",
+    dbConnected: true,
   };
 
   const els = {
     globalDropOverlay: document.getElementById("globalDropOverlay"),
+    historyBackdrop: document.getElementById("historyBackdrop"),
+    historyDrawer: document.getElementById("historyDrawer"),
+    historyBtn: document.getElementById("historyBtn"),
+    historyCountBadge: document.getElementById("historyCountBadge"),
+    closeHistoryBtn: document.getElementById("closeHistoryBtn"),
+    historySearchInput: document.getElementById("historySearchInput"),
+    historyList: document.getElementById("historyList"),
+
     emptyState: document.getElementById("emptyState"),
     workspace: document.getElementById("workspace"),
     dropzone: document.getElementById("dropzone"),
@@ -74,6 +84,8 @@
 
   let toastTimer = null;
   let dragDepth = 0;
+  let saveTimer = null;
+  let historySearchTimer = null;
 
   function showToast(msg) {
     els.toast.textContent = msg;
@@ -81,7 +93,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       els.toast.classList.remove("show");
-    }, 2100);
+    }, 2200);
   }
 
   async function copyText(text, label = "Copied to clipboard!") {
@@ -124,11 +136,26 @@
     }
   }
 
+  function updateStatusBadge() {
+    const busyCount = state.items.filter((it) => it.isProcessing).length;
+    els.statusBadge.classList.remove("busy", "warn");
+    if (busyCount > 0) {
+      els.statusBadge.textContent = busyCount > 1 ? `Scanning (${busyCount})...` : "Scanning...";
+      els.statusBadge.classList.add("busy");
+    } else if (!state.dbConnected) {
+      els.statusBadge.textContent = "DB Offline";
+      els.statusBadge.classList.add("warn");
+    } else {
+      els.statusBadge.textContent = "Ready · PostgreSQL";
+    }
+  }
+
   async function loadHealth() {
     try {
       const res = await fetch("/api/health");
       const data = await res.json();
-      if (data.ok && Array.isArray(data.languages)) {
+      state.dbConnected = Boolean(data.db_connected);
+      if (Array.isArray(data.languages)) {
         els.languageSelect.innerHTML = '<option value="auto">Auto</option>';
         for (const lang of data.languages) {
           const opt = document.createElement("option");
@@ -137,28 +164,209 @@
           els.languageSelect.appendChild(opt);
         }
       }
+      if (!data.db_connected && data.db_error) {
+        els.statusBadge.title = `PostgreSQL error: ${data.db_error}`;
+      }
+      updateStatusBadge();
     } catch {
+      state.dbConnected = false;
       els.statusBadge.textContent = "Offline";
+      els.statusBadge.classList.add("warn");
     }
+  }
+
+  async function fetchHistory(query = "") {
+    if (!state.dbConnected) return;
+    try {
+      const url = query ? `/api/history?q=${encodeURIComponent(query)}` : "/api/history";
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.ok && Array.isArray(data.items)) {
+        state.history = data.items;
+        if (!query) {
+          els.historyCountBadge.textContent = String(data.items.length);
+        }
+        renderHistoryList();
+      }
+    } catch {
+      // ignore transient network errors
+    }
+  }
+
+  function openHistoryDrawer() {
+    els.historyBackdrop.classList.remove("hidden");
+    els.historyDrawer.classList.remove("hidden");
+    fetchHistory(els.historySearchInput.value.trim());
+    els.historySearchInput.focus();
+  }
+
+  function closeHistoryDrawer() {
+    els.historyBackdrop.classList.add("hidden");
+    els.historyDrawer.classList.add("hidden");
+  }
+
+  function renderHistoryList() {
+    els.historyList.innerHTML = "";
+    if (!state.dbConnected) {
+      const msg = document.createElement("div");
+      msg.className = "history-empty";
+      msg.textContent = "PostgreSQL is not connected yet. Configure .env and run python manage.py migrate.";
+      els.historyList.appendChild(msg);
+      return;
+    }
+    if (!state.history.length) {
+      const msg = document.createElement("div");
+      msg.className = "history-empty";
+      msg.textContent = els.historySearchInput.value.trim()
+        ? "No saved pictures match your search."
+        : "No saved pictures yet. Upload or paste a picture to save it here.";
+      els.historyList.appendChild(msg);
+      return;
+    }
+
+    for (const h of state.history) {
+      const card = document.createElement("div");
+      card.className = "history-card";
+
+      const thumb = document.createElement("img");
+      thumb.className = "history-thumb";
+      thumb.src = h.preview_url || "";
+      thumb.alt = "";
+
+      const body = document.createElement("div");
+      body.className = "history-body";
+
+      const top = document.createElement("div");
+      top.className = "history-top";
+
+      const title = document.createElement("span");
+      title.className = "history-title";
+      title.textContent = h.filename;
+
+      const meta = document.createElement("span");
+      meta.className = "history-meta";
+      meta.textContent = `${h.format} · ${h.line_count} lines`;
+
+      top.append(title, meta);
+
+      const snippet = document.createElement("div");
+      snippet.className = "history-snippet";
+      snippet.textContent = (h.edited_text || "").trim() || "(No text detected)";
+
+      const actions = document.createElement("div");
+      actions.className = "history-actions";
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn btn-secondary btn-xs";
+      copyBtn.textContent = "Copy Text";
+      copyBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        copyText(h.edited_text, `Copied text from ${h.filename}`);
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-ghost btn-xs";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await deleteHistoryItem(h.id);
+      });
+
+      actions.append(copyBtn, delBtn);
+      body.append(top, snippet, actions);
+      card.append(thumb, body);
+
+      card.addEventListener("click", async () => {
+        await openHistoryItem(h.id);
+        closeHistoryDrawer();
+      });
+
+      els.historyList.appendChild(card);
+    }
+  }
+
+  async function openHistoryItem(docId) {
+    const existing = state.items.find((it) => it.dbId === docId);
+    if (existing) {
+      state.activeId = existing.id;
+      state.zoom = 1;
+      render();
+      return;
+    }
+
+    try {
+      const res = await fetch(`/api/history/${docId}`);
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "Could not load saved picture");
+      }
+      const item = {
+        id: `db-${data.id}`,
+        dbId: data.id,
+        filename: data.filename,
+        originalBase64: data.preview_url || "",
+        mode: data.mode || "auto",
+        rotate: data.rotate || 0,
+        page: data.page || 0,
+        pageCount: data.page_count || 1,
+        result: data,
+        editedText: data.edited_text ?? data.text ?? "",
+        isProcessing: false,
+        error: null,
+      };
+      state.items.unshift(item);
+      state.activeId = item.id;
+      state.zoom = 1;
+      render();
+    } catch (err) {
+      showToast(err.message || "Failed to load saved item");
+    }
+  }
+
+  async function deleteHistoryItem(docId) {
+    try {
+      const res = await fetch(`/api/history/${docId}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Failed to delete");
+      state.history = state.history.filter((x) => x.id !== docId);
+      const localIdx = state.items.findIndex((it) => it.dbId === docId);
+      if (localIdx !== -1) {
+        const removed = state.items[localIdx];
+        state.items.splice(localIdx, 1);
+        if (state.activeId === removed.id) {
+          state.activeId = state.items[localIdx]?.id || state.items[localIdx - 1]?.id || null;
+        }
+      }
+      els.historyCountBadge.textContent = String(state.history.length);
+      renderHistoryList();
+      render();
+      showToast("Deleted from history");
+    } catch (err) {
+      showToast(err.message || "Delete failed");
+    }
+  }
+
+  function scheduleSaveEditedText(item) {
+    if (!item || !item.dbId || !state.dbConnected) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(async () => {
+      try {
+        await fetch(`/api/history/${item.dbId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ edited_text: item.editedText }),
+        });
+        fetchHistory(els.historySearchInput.value.trim());
+      } catch {
+        // silent background save failure
+      }
+    }, 450);
   }
 
   function getActiveItem() {
     return state.items.find((it) => it.id === state.activeId) || null;
-  }
-
-  function setBusy(busyCount) {
-    if (busyCount > 0) {
-      els.statusBadge.textContent = busyCount > 1 ? `Scanning (${busyCount})...` : "Scanning...";
-      els.statusBadge.classList.add("busy");
-    } else {
-      els.statusBadge.textContent = "Ready";
-      els.statusBadge.classList.remove("busy");
-    }
-  }
-
-  function updateGlobalBusy() {
-    const busyCount = state.items.filter((it) => it.isProcessing).length;
-    setBusy(busyCount);
   }
 
   function fileToDataUrl(file) {
@@ -201,36 +409,53 @@
   async function runOcrForItem(item) {
     item.isProcessing = true;
     item.error = null;
-    updateGlobalBusy();
+    updateStatusBadge();
     render();
 
     try {
-      const res = await fetch("/api/ocr", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          image_base64: item.originalBase64,
-          filename: item.filename,
-          mode: item.mode,
-          rotate: item.rotate,
-          language: state.language,
-          page: item.page,
-        }),
-      });
+      let res;
+      if (item.dbId) {
+        res = await fetch(`/api/history/${item.dbId}/rescan`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: item.mode,
+            rotate: item.rotate,
+            language: state.language,
+            page: item.page,
+          }),
+        });
+      } else {
+        res = await fetch("/api/ocr", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            image_base64: item.originalBase64,
+            filename: item.filename,
+            mode: item.mode,
+            rotate: item.rotate,
+            language: state.language,
+            page: item.page,
+          }),
+        });
+      }
+
       const data = await res.json();
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "Failed to extract text");
       }
+      item.dbId = data.id || item.dbId;
       item.result = data;
-      item.editedText = data.text || "";
+      item.editedText = data.edited_text ?? data.text ?? "";
       item.pageCount = data.page_count || 1;
       item.page = data.page || 0;
+      fetchHistory(els.historySearchInput.value.trim());
     } catch (err) {
       item.error = err.message || "OCR error";
       showToast(item.error);
     } finally {
       item.isProcessing = false;
-      updateGlobalBusy();
+      updateStatusBadge();
       render();
     }
   }
@@ -247,6 +472,7 @@
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const item = {
           id,
+          dbId: null,
           filename: file.name || `pasted-image-${state.items.length + 1}.png`,
           originalBase64: dataUrl,
           mode: "auto",
@@ -269,7 +495,6 @@
       state.activeId = newItems[0].id;
       state.zoom = 1;
       render();
-      // Process sequentially to keep order smooth
       for (const item of newItems) {
         await runOcrForItem(item);
       }
@@ -319,6 +544,13 @@
     }
   }
 
+  function getPreviewSrc(item) {
+    if (!item) return "";
+    if (item.result && item.result.preview_url) return item.result.preview_url;
+    if (item.result && item.result.preview_data_url) return item.result.preview_data_url;
+    return item.originalBase64 || "";
+  }
+
   function renderQueue() {
     els.queueList.innerHTML = "";
     for (const item of state.items) {
@@ -328,7 +560,7 @@
 
       const thumb = document.createElement("img");
       thumb.className = "queue-thumb";
-      thumb.src = (item.result && item.result.preview_data_url) || item.originalBase64;
+      thumb.src = getPreviewSrc(item);
       thumb.alt = "";
 
       const info = document.createElement("div");
@@ -356,7 +588,7 @@
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "queue-remove";
-      rm.title = "Remove";
+      rm.title = "Close from strip";
       rm.textContent = "×";
       rm.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -484,7 +716,8 @@
     els.textStats.textContent = `${lines} line${lines === 1 ? "" : "s"} · ${words} word${words === 1 ? "" : "s"} · ${chars} char${chars === 1 ? "" : "s"}`;
 
     if (item && item.result) {
-      els.ocrTiming.textContent = `${item.result.language} · ${item.result.duration_ms} ms`;
+      const savedTag = item.dbId ? " · Saved" : "";
+      els.ocrTiming.textContent = `${item.result.language} · ${item.result.duration_ms} ms${savedTag}`;
     } else {
       els.ocrTiming.textContent = "";
     }
@@ -503,8 +736,8 @@
     els.modeSelect.value = item.mode;
     els.imageLoading.classList.toggle("hidden", !item.isProcessing);
 
-    const previewSrc = (item.result && item.result.preview_data_url) || item.originalBase64;
-    if (els.previewImg.src !== previewSrc) {
+    const previewSrc = getPreviewSrc(item);
+    if (previewSrc && els.previewImg.getAttribute("src") !== previewSrc) {
       els.previewImg.src = previewSrc;
     }
 
@@ -555,6 +788,16 @@
   });
   els.pasteBtn.addEventListener("click", pasteFromClipboardButton);
 
+  els.historyBtn.addEventListener("click", openHistoryDrawer);
+  els.closeHistoryBtn.addEventListener("click", closeHistoryDrawer);
+  els.historyBackdrop.addEventListener("click", closeHistoryDrawer);
+  els.historySearchInput.addEventListener("input", () => {
+    clearTimeout(historySearchTimer);
+    historySearchTimer = setTimeout(() => {
+      fetchHistory(els.historySearchInput.value.trim());
+    }, 200);
+  });
+
   els.dropzone.addEventListener("click", () => els.fileInput.click());
   els.dropzone.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
@@ -570,7 +813,6 @@
     }
   });
 
-  // Global drag & drop
   window.addEventListener("dragenter", (e) => {
     if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) {
       e.preventDefault();
@@ -586,10 +828,8 @@
     }
   });
 
-  window.addEventListener("dragleave", (e) => {
-    if (dragDepth > 0) {
-      dragDepth -= 1;
-    }
+  window.addEventListener("dragleave", () => {
+    if (dragDepth > 0) dragDepth -= 1;
     if (dragDepth === 0) {
       els.globalDropOverlay.classList.add("hidden");
       els.dropzone.classList.remove("dragover");
@@ -606,7 +846,6 @@
     }
   });
 
-  // Global Ctrl+V paste for images
   window.addEventListener("paste", (e) => {
     const items = e.clipboardData && e.clipboardData.items;
     if (!items) return;
@@ -623,8 +862,10 @@
     }
   });
 
-  // Keyboard shortcut Ctrl+Shift+C to copy all
   window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !els.historyDrawer.classList.contains("hidden")) {
+      closeHistoryDrawer();
+    }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "c") {
       const item = getActiveItem();
       if (item) {
@@ -722,6 +963,7 @@
     if (!item) return;
     item.editedText = els.textEditor.value;
     updateStats(item.editedText, item);
+    scheduleSaveEditedText(item);
   });
 
   async function triggerCopyAll() {
@@ -773,16 +1015,15 @@
     URL.revokeObjectURL(url);
   });
 
-  // Text formatting helpers
   els.fmtJoinBtn.addEventListener("click", () => {
     const item = getActiveItem();
     if (!item) return;
-    const joined = (item.editedText || "")
+    item.editedText = (item.editedText || "")
       .replace(/\r\n/g, "\n")
       .replace(/([^\n])\n([^\n])/g, "$1 $2")
       .replace(/[ \t]{2,}/g, " ")
       .trim();
-    item.editedText = joined;
+    scheduleSaveEditedText(item);
     render();
   });
 
@@ -794,6 +1035,7 @@
       .map((l) => l.replace(/[ \t]+/g, " ").trim())
       .join("\n")
       .trim();
+    scheduleSaveEditedText(item);
     render();
   });
 
@@ -804,6 +1046,7 @@
       .split(/\r?\n/)
       .filter((l) => l.trim().length > 0)
       .join("\n");
+    scheduleSaveEditedText(item);
     render();
   });
 
@@ -811,6 +1054,7 @@
     const item = getActiveItem();
     if (!item || !item.result) return;
     item.editedText = item.result.text || "";
+    scheduleSaveEditedText(item);
     render();
   });
 
@@ -844,5 +1088,5 @@
   });
 
   initTheme();
-  loadHealth();
+  loadHealth().then(() => fetchHistory());
 })();
