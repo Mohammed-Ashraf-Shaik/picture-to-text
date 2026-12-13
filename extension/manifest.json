@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "PicText — Picture to Copy-Ready Text",
+  "version": "1.0.0",
+  "description": "Extract and copy text from any picture (JPG, PNG, WEBP, AVIF, BMP, GIF, SVG) or snip any region on a webpage.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "PicText — Extract Text from Picture",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "sidePanel",
+    "storage",
+    "scripting",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "vendor/tesseract/worker.min.js",
+        "vendor/tesseract/tesseract-core-lstm.wasm.js",
+        "vendor/tesseract/lang/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
+}

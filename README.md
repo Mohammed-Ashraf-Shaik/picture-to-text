@@ -33,3 +33,15 @@ A Django + PostgreSQL web application for extracting, editing, searching, and co
    .\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
    ```
    Or double-click `start.bat` and open `http://127.0.0.1:8000`.
+
+## Chrome / Edge Browser Extension (`extension/`)
+
+1. Open `chrome://extensions` (or `edge://extensions`).
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and select the `extension` folder inside this repository.
+4. Click the **PicText** icon in your toolbar to open the Side Panel:
+   - **Snip Screen** to drag over any text, video, or image on any webpage.
+   - **Upload**, **Drag & Drop**, or **`Ctrl + V` Paste** any picture.
+   - **Right-click any image** on any webpage -> **PicText: Extract text from this picture**.
+   - Works offline out of the box, or enter your Django/Vercel Server URL in **⚙ Settings** to sync with PostgreSQL.
+

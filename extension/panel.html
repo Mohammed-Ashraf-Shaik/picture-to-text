@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PicText Extension</title>
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <div id="dropOverlay" class="drop-overlay hidden">
+    <div class="drop-card">
+      <h2>Drop picture(s) here</h2>
+      <p>JPG, PNG, WEBP, AVIF, BMP, GIF, SVG, ICO</p>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Extension Settings</h3>
+        <button id="closeSettingsBtn" class="btn btn-icon-sm" type="button">×</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label">
+          <span>PicText Django / PostgreSQL Server URL (Optional)</span>
+          <input id="serverUrlInput" type="url" placeholder="e.g. http://127.0.0.1:8000 or https://your-app.vercel.app" />
+          <small>Leave blank to run 100% locally offline inside the extension. Set a server URL to sync extracted text to PostgreSQL or decode TIFF files.</small>
+        </label>
+        <label class="field-check">
+          <input id="useServerOcrCheck" type="checkbox" />
+          <span>Prefer server OCR when Server URL is set (faster on Windows)</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button id="saveSettingsBtn" class="btn btn-primary btn-sm" type="button">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- History Drawer -->
+  <div id="historyBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="historyDrawer" class="history-drawer hidden">
+    <div class="drawer-header">
+      <div>
+        <h3>Saved Extractions</h3>
+        <small>Click any past scan to reload or copy</small>
+      </div>
+      <div class="row-gap">
+        <button id="clearHistoryBtn" class="btn btn-ghost btn-xs" type="button">Clear All</button>
+        <button id="closeHistoryBtn" class="btn btn-icon-sm" type="button">×</button>
+      </div>
+    </div>
+    <div class="drawer-search">
+      <input id="historySearchInput" type="search" placeholder="Search extracted text..." />
+    </div>
+    <div id="historyList" class="history-list"></div>
+  </aside>
+
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon48.png" alt="" class="brand-icon" />
+      <div>
+        <h1>PicText</h1>
+        <span id="statusBadge" class="status-badge">Ready</span>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="snipBtn" class="btn btn-primary btn-sm" type="button" title="Select any region on the current page">Snip Screen</button>
+      <button id="captureTabBtn" class="btn btn-secondary btn-sm" type="button" title="Capture visible browser tab">Tab</button>
+      <button id="uploadBtn" class="btn btn-secondary btn-sm" type="button" title="Upload picture file">Upload</button>
+      <button id="historyBtn" class="btn btn-secondary btn-sm" type="button" title="Saved history">History <span id="historyCount" class="count-pill">0</span></button>
+      <button id="popoutBtn" class="btn btn-icon-sm" type="button" title="Open in full browser tab">⤢</button>
+      <button id="settingsBtn" class="btn btn-icon-sm" type="button" title="Settings">⚙</button>
+      <button id="themeBtn" class="btn btn-icon-sm" type="button" title="Toggle light/dark theme">◐</button>
+    </div>
+    <input id="fileInput" type="file" accept="image/*,.avif,.webp,.bmp,.ico,.svg,.tiff,.tif" multiple hidden />
+  </header>
+
+  <main class="main">
+    <!-- Empty State -->
+    <section id="emptyState" class="empty-state">
+      <div id="dropzone" class="dropzone" tabindex="0">
+        <h2>Extract &amp; Copy Text from Any Picture</h2>
+        <p>Drop a picture here, press <kbd>Ctrl</kbd>+<kbd>V</kbd> to paste a screenshot, upload a file, or snip any text directly off a webpage.</p>
+        <div class="cta-row">
+          <button id="emptySnipBtn" class="btn btn-primary" type="button">Snip Screen Area</button>
+          <button id="emptyUploadBtn" class="btn btn-secondary" type="button">Choose Picture</button>
+          <button id="emptyPasteBtn" class="btn btn-secondary" type="button">Paste Image</button>
+        </div>
+        <div class="chips">
+          <span>JPG</span><span>PNG</span><span>WEBP</span><span>AVIF</span><span>BMP</span><span>GIF</span><span>SVG</span><span>Right-Click Any Image</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Workspace -->
+    <section id="workspace" class="workspace hidden">
+      <div id="queueBar" class="queue-bar hidden">
+        <div id="queueList" class="queue-list"></div>
+        <button id="copyAllQueueBtn" class="btn btn-secondary btn-xs hidden" type="button">Copy All</button>
+      </div>
+
+      <div class="split-layout">
+        <!-- Picture Pane -->
+        <section class="pane pane-image">
+          <div class="toolbar">
+            <div class="row-gap">
+              <button id="rotateLeftBtn" class="btn btn-icon-sm" type="button" title="Rotate left">↺</button>
+              <button id="rotateRightBtn" class="btn btn-icon-sm" type="button" title="Rotate right">↻</button>
+              <select id="modeSelect" class="select-sm" title="Preprocessing mode">
+                <option value="auto">Mode: Auto</option>
+                <option value="standard">Mode: Standard</option>
+                <option value="enhance">Mode: Enhance</option>
+                <option value="invert">Mode: Dark / Invert</option>
+                <option value="binarize">Mode: Scan (B&amp;W)</option>
+              </select>
+              <select id="langSelect" class="select-sm" title="Language">
+                <option value="eng">English</option>
+                <option value="spa">Spanish</option>
+                <option value="fra">French</option>
+                <option value="deu">German</option>
+                <option value="ita">Italian</option>
+                <option value="por">Portuguese</option>
+                <option value="hin">Hindi</option>
+                <option value="ara">Arabic</option>
+                <option value="jpn">Japanese</option>
+                <option value="kor">Korean</option>
+                <option value="chi_sim">Chinese</option>
+              </select>
+            </div>
+            <label class="toggle-pill" title="Click boxes on the picture to copy single lines">
+              <input id="overlayToggle" type="checkbox" checked />
+              <span>Boxes</span>
+            </label>
+          </div>
+
+          <div class="image-stage">
+            <div id="loadingOverlay" class="loading-overlay hidden">
+              <div class="spinner"></div>
+              <span id="loadingText">Reading text...</span>
+            </div>
+            <div id="canvasWrapper" class="canvas-wrapper">
+              <img id="previewImg" alt="Picture preview" />
+              <div id="bboxOverlay" class="bbox-overlay"></div>
+            </div>
+          </div>
+
+          <div class="pane-footer">
+            <span id="imageMeta">—</span>
+            <span>Click any box on image to copy line</span>
+          </div>
+        </section>
+
+        <!-- Text Pane -->
+        <section class="pane pane-text">
+          <div class="toolbar">
+            <div class="segmented">
+              <button id="viewEditorBtn" class="seg-btn active" type="button">Full Text</button>
+              <button id="viewLinesBtn" class="seg-btn" type="button">Line Cards</button>
+            </div>
+            <div class="row-gap">
+              <button id="downloadTxtBtn" class="btn btn-secondary btn-sm" type="button">.TXT</button>
+              <button id="copyAllBtn" class="btn btn-primary btn-sm" type="button">
+                <span id="copyAllLabel">Copy All Text</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="cleanup-bar">
+            <button id="fmtJoinBtn" class="chip-btn" type="button">Join Paragraph</button>
+            <button id="fmtCleanBtn" class="chip-btn" type="button">Clean Spaces</button>
+            <button id="fmtStripBtn" class="chip-btn" type="button">Strip Blanks</button>
+            <button id="fmtResetBtn" class="chip-btn" type="button">Reset</button>
+            <input id="searchInput" class="search-mini" type="search" placeholder="Filter..." />
+          </div>
+
+          <div class="text-body">
+            <div id="noTextBanner" class="no-text-banner hidden">
+              No text detected. Try switching <b>Mode</b> to <em>Enhance</em> or <em>Dark / Invert</em>, or rotating the picture.
+            </div>
+            <textarea id="textEditor" class="text-editor" spellcheck="false" placeholder="Extracted text appears here..."></textarea>
+            <div id="linesContainer" class="lines-container hidden"></div>
+          </div>
+
+          <div class="pane-footer">
+            <span id="textStats">0 lines · 0 words · 0 chars</span>
+            <span id="ocrTiming"></span>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="vendor/tesseract/tesseract.min.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

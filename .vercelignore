@@ -1,0 +1,6 @@
+.venv/
+extension/
+media/
+staticfiles/
+*.sqlite3
+start.bat
