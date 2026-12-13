@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PicText — Instant Picture to Copy-Ready Text</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="globalDropOverlay" class="global-drop-overlay hidden" aria-hidden="true">
+    <div class="global-drop-card">
+      <svg class="icon-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        <polyline points="17 8 12 3 7 8" />
+        <line x1="12" y1="3" x2="12" y2="15" />
+      </svg>
+      <h2>Drop picture(s) anywhere</h2>
+      <p>Supports JPG, PNG, WEBP, AVIF, BMP, TIFF, GIF, SVG, ICO &amp; more</p>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="18" height="18" rx="3" />
+          <path d="M7 8h10M7 12h7M7 16h10" />
+        </svg>
+      </div>
+      <div>
+        <h1>PicText</h1>
+        <span class="subtitle">Extract &amp; copy text from any picture</span>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <span id="statusBadge" class="status-badge">Ready</span>
+
+      <label class="lang-picker" title="OCR Recognition Language">
+        <span>Lang</span>
+        <select id="languageSelect">
+          <option value="auto">Auto</option>
+        </select>
+      </label>
+
+      <button id="pasteBtn" class="btn btn-secondary" type="button" title="Paste image from clipboard (Ctrl+V)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="9" y="9" width="13" height="13" rx="2" />
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+        </svg>
+        <span>Paste</span>
+      </button>
+
+      <button id="uploadBtn" class="btn btn-primary" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+          <polyline points="17 8 12 3 7 8" />
+          <line x1="12" y1="3" x2="12" y2="15" />
+        </svg>
+        <span>Upload Picture</span>
+      </button>
+
+      <button id="themeBtn" class="btn btn-icon" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">
+        <svg id="themeIconSun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="5" />
+          <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+        </svg>
+        <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
+      </button>
+    </div>
+    <input id="fileInput" type="file" accept="image/*,.avif,.webp,.tiff,.tif,.bmp,.ico,.tga,.ppm,.svg" multiple hidden />
+  </header>
+
+  <main class="main-shell">
+    <!-- Empty / Dropzone State -->
+    <section id="emptyState" class="empty-state">
+      <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload or drop pictures">
+        <div class="dropzone-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <rect x="3" y="3" width="18" height="18" rx="3" />
+            <circle cx="8.5" cy="8.5" r="1.5" />
+            <path d="M21 15l-5-5L5 21" />
+          </svg>
+        </div>
+        <h2>Drop any picture here to extract its text</h2>
+        <p class="dropzone-hint">
+          Click to browse files, drag &amp; drop single or multiple images, or press <kbd>Ctrl</kbd> + <kbd>V</kbd> to paste a screenshot.
+        </p>
+        <div class="dropzone-cta">
+          <button id="emptyUploadBtn" class="btn btn-primary btn-lg" type="button">Choose Picture(s)</button>
+          <button id="emptyPasteBtn" class="btn btn-secondary btn-lg" type="button">Paste from Clipboard</button>
+        </div>
+        <div class="format-chips">
+          <span>JPG / JPEG</span>
+          <span>PNG</span>
+          <span>WEBP</span>
+          <span>AVIF</span>
+          <span>TIFF</span>
+          <span>BMP</span>
+          <span>GIF</span>
+          <span>SVG</span>
+          <span>ICO</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Active Workspace -->
+    <section id="workspace" class="workspace hidden">
+      <!-- Multi-Image Filmstrip -->
+      <div id="queueBar" class="queue-bar">
+        <div id="queueList" class="queue-list"></div>
+        <div class="queue-actions">
+          <button id="copyAllQueueBtn" class="btn btn-secondary btn-sm hidden" type="button" title="Copy text from all uploaded pictures">
+            Copy All Pictures
+          </button>
+          <button id="clearQueueBtn" class="btn btn-ghost btn-sm" type="button" title="Clear all pictures">
+            Clear
+          </button>
+        </div>
+      </div>
+
+      <div class="split-grid">
+        <!-- Left Pane: Image & Interactive Boxes -->
+        <div class="pane pane-image">
+          <div class="pane-toolbar">
+            <div class="toolbar-group">
+              <button id="rotateLeftBtn" class="btn btn-icon-sm" type="button" title="Rotate 90° left">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M2.5 2v6h6M2.66 15.57a10 10 0 1 0 .57-8.38" />
+                </svg>
+              </button>
+              <button id="rotateRightBtn" class="btn btn-icon-sm" type="button" title="Rotate 90° right">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38" />
+                </svg>
+              </button>
+              <select id="modeSelect" class="select-sm" title="Image preprocessing mode for better OCR">
+                <option value="auto">Mode: Auto</option>
+                <option value="standard">Mode: Standard</option>
+                <option value="enhance">Mode: Enhance Contrast</option>
+                <option value="invert">Mode: Dark / Invert</option>
+                <option value="binarize">Mode: Scan (B&amp;W)</option>
+              </select>
+            </div>
+
+            <div class="toolbar-group">
+              <div id="pageNav" class="page-nav hidden">
+                <button id="prevPageBtn" class="btn btn-icon-sm" type="button" title="Previous frame/page">&lsaquo;</button>
+                <span id="pageLabel">1 / 1</span>
+                <button id="nextPageBtn" class="btn btn-icon-sm" type="button" title="Next frame/page">&rsaquo;</button>
+              </div>
+
+              <label class="toggle-pill" title="Click any highlighted text box on the image to copy that line">
+                <input id="overlayToggle" type="checkbox" checked />
+                <span>Text Boxes</span>
+              </label>
+
+              <div class="zoom-group">
+                <button id="zoomOutBtn" class="btn btn-icon-sm" type="button" title="Zoom out">-</button>
+                <button id="zoomFitBtn" class="btn btn-ghost btn-xs" type="button" title="Fit to view">Fit</button>
+                <button id="zoomInBtn" class="btn btn-icon-sm" type="button" title="Zoom in">+</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="imageStage" class="image-stage">
+            <div id="imageLoading" class="image-loading hidden">
+              <div class="spinner"></div>
+              <span>Reading text from picture...</span>
+            </div>
+            <div id="canvasWrapper" class="canvas-wrapper">
+              <img id="previewImg" alt="Uploaded picture preview" />
+              <div id="bboxOverlay" class="bbox-overlay"></div>
+            </div>
+          </div>
+
+          <div class="pane-footer">
+            <span id="imageMeta" class="meta-text">—</span>
+            <span class="meta-tip">Tip: Click any highlighted box on the picture to copy that line.</span>
+          </div>
+        </div>
+
+        <!-- Right Pane: Extracted Text Studio -->
+        <div class="pane pane-text">
+          <div class="pane-toolbar pane-toolbar-wrap">
+            <div class="toolbar-group">
+              <div class="segmented" role="tablist" aria-label="Text view">
+                <button id="viewEditorBtn" class="seg-btn active" type="button">Full Text</button>
+                <button id="viewLinesBtn" class="seg-btn" type="button">Line Cards</button>
+              </div>
+              <label class="toggle-pill" title="Toggle monospace font">
+                <input id="monoToggle" type="checkbox" />
+                <span>Mono</span>
+              </label>
+            </div>
+
+            <div class="toolbar-group">
+              <button id="downloadTxtBtn" class="btn btn-secondary btn-sm" type="button" title="Download as .txt file">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                <span>.TXT</span>
+              </button>
+              <button id="copyAllBtn" class="btn btn-primary btn-sm" type="button" title="Copy all extracted text (Ctrl+Shift+C)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+                <span id="copyAllLabel">Copy All Text</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="cleanup-bar">
+            <div class="cleanup-buttons">
+              <button id="fmtJoinBtn" class="chip-btn" type="button" title="Merge wrapped lines into paragraphs">Join Paragraph</button>
+              <button id="fmtCleanSpacesBtn" class="chip-btn" type="button" title="Collapse extra spaces">Clean Spaces</button>
+              <button id="fmtStripEmptyBtn" class="chip-btn" type="button" title="Remove blank lines">Remove Blank Lines</button>
+              <button id="fmtResetBtn" class="chip-btn" type="button" title="Restore original extracted text">Reset</button>
+            </div>
+            <div class="search-box">
+              <input id="searchInput" type="search" placeholder="Filter or find text..." />
+            </div>
+          </div>
+
+          <div id="textBody" class="text-body">
+            <div id="noTextBanner" class="no-text-banner hidden">
+              <strong>No text was detected in this picture.</strong>
+              <span>Try switching <b>Mode</b> to <em>Enhance Contrast</em>, <em>Dark / Invert</em>, or rotating the image.</span>
+            </div>
+
+            <textarea
+              id="textEditor"
+              class="text-editor"
+              spellcheck="false"
+              placeholder="Extracted text will appear here ready to copy..."
+            ></textarea>
+
+            <div id="linesContainer" class="lines-container hidden"></div>
+          </div>
+
+          <div class="pane-footer">
+            <span id="textStats" class="meta-text">0 lines &middot; 0 words &middot; 0 chars</span>
+            <span id="ocrTiming" class="meta-text"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
