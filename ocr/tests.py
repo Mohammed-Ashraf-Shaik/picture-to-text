@@ -5,6 +5,8 @@ import os
 import shutil
 import tempfile
 
+from unittest.mock import patch
+
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from PIL import Image, ImageDraw, ImageFont
@@ -94,3 +96,39 @@ class OcrApiTests(TestCase):
         resp = self.client.post("/api/ocr", {"file": upload, "mode": "auto"})
         self.assertEqual(resp.status_code, 201)
         self.assertIn("Multipart", resp.json()["text"])
+
+    def test_vercel_client_ocr_fallback_and_save(self):
+        png_bytes = _make_sample_png("Vercel Linux Fallback")
+        b64 = "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii")
+
+        with patch("ocr.views.is_windows_ocr_available", return_value=False):
+            prep_resp = self.client.post(
+                "/api/ocr",
+                data=json.dumps({"image_base64": b64, "filename": "vercel.png", "mode": "auto"}),
+                content_type="application/json",
+            )
+            self.assertEqual(prep_resp.status_code, 200)
+            prep = prep_resp.json()
+            self.assertTrue(prep["needs_client_ocr"])
+            self.assertTrue(prep["ocr_data_url"].startswith("data:image/png;base64,"))
+
+        save_resp = self.client.post(
+            "/api/ocr/save",
+            data=json.dumps({
+                "filename": "vercel.png",
+                "format": "PNG",
+                "width": prep["width"],
+                "height": prep["height"],
+                "mode": "auto",
+                "rotate": 0,
+                "language": "eng",
+                "text": "Vercel Linux Fallback",
+                "lines": [{"text": "Vercel Linux Fallback", "bbox": {"x": 10, "y": 10, "w": 200, "h": 30}, "words": []}],
+                "preview_data_url": prep["preview_data_url"],
+            }),
+            content_type="application/json",
+        )
+        self.assertEqual(save_resp.status_code, 201)
+        saved = save_resp.json()
+        self.assertTrue(saved["saved"])
+        self.assertEqual(saved["text"], "Vercel Linux Fallback")

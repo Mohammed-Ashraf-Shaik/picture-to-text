@@ -23,6 +23,11 @@ except ImportError:
 WORKER_SCRIPT = Path(__file__).with_name("ocr_worker.ps1")
 
 
+def is_windows_ocr_available() -> bool:
+    """Return True when running on Windows with the PowerShell WinRT OCR worker."""
+    return os.name == "nt" and WORKER_SCRIPT.is_file()
+
+
 class OcrWorker:
     """Thread-safe persistent PowerShell Windows.Media.Ocr worker."""
 
@@ -249,20 +254,17 @@ def _scale_boxes(
     return scaled
 
 
-def process_image_bytes(
-    worker: OcrWorker,
+def preprocess_image_bytes(
     raw_bytes: bytes,
     filename: str = "image.png",
     mode: str = "auto",
     rotate: int = 0,
-    language: str = "auto",
     page: int = 0,
+    max_dimension: int = 2600,
     include_data_url: bool = True,
+    include_ocr_data_url: bool = False,
 ) -> dict[str, Any]:
-    """Decode any supported image, run OCR, and return text + boxes + PNG preview."""
-    t0 = time.perf_counter()
-    worker_info = worker.ensure_started()
-
+    """Decode any supported image and return preview + preprocessed OCR image data."""
     with Image.open(io.BytesIO(raw_bytes)) as src:
         orig_format = (src.format or Path(filename).suffix.lstrip(".") or "IMAGE").upper()
         n_frames = getattr(src, "n_frames", 1)
@@ -283,7 +285,6 @@ def process_image_bytes(
 
     disp_w, disp_h = rgb_img.size
 
-    # Create preview PNG so any format (TIFF, BMP, AVIF, TGA, PPM, ICO...) renders in browser
     preview_buf = io.BytesIO()
     rgb_img.save(preview_buf, format="PNG", optimize=False)
     preview_png_bytes = preview_buf.getvalue()
@@ -296,13 +297,61 @@ def process_image_bytes(
     ocr_img, scale_x, scale_y = _prepare_ocr_image(
         rgb_img,
         mode=mode,
+        max_dimension=max_dimension,
+    )
+
+    ocr_data_url = ""
+    if include_ocr_data_url:
+        ocr_buf = io.BytesIO()
+        ocr_img.save(ocr_buf, format="PNG", optimize=False)
+        ocr_data_url = f"data:image/png;base64,{base64.b64encode(ocr_buf.getvalue()).decode('ascii')}"
+
+    return {
+        "filename": filename,
+        "format": orig_format,
+        "width": disp_w,
+        "height": disp_h,
+        "page": safe_page,
+        "page_count": n_frames,
+        "mode": mode,
+        "rotate": rot_norm,
+        "scale_x": scale_x,
+        "scale_y": scale_y,
+        "ocr_img": ocr_img,
+        "ocr_data_url": ocr_data_url,
+        "preview_data_url": preview_data_url,
+        "preview_png_bytes": preview_png_bytes,
+    }
+
+
+def process_image_bytes(
+    worker: OcrWorker,
+    raw_bytes: bytes,
+    filename: str = "image.png",
+    mode: str = "auto",
+    rotate: int = 0,
+    language: str = "auto",
+    page: int = 0,
+    include_data_url: bool = True,
+) -> dict[str, Any]:
+    """Decode any supported image, run Windows OCR, and return text + boxes + PNG preview."""
+    t0 = time.perf_counter()
+    worker_info = worker.ensure_started()
+    prep = preprocess_image_bytes(
+        raw_bytes=raw_bytes,
+        filename=filename,
+        mode=mode,
+        rotate=rotate,
+        page=page,
         max_dimension=int(worker_info.get("max_dimension") or 2600),
+        include_data_url=include_data_url,
+        include_ocr_data_url=False,
     )
 
     tmp_fd, tmp_path = tempfile.mkstemp(prefix="ocr_", suffix=".png")
     os.close(tmp_fd)
     try:
-        ocr_img.save(tmp_path, format="PNG")
+        prep["ocr_img"].save(tmp_path, format="PNG")
         res = worker.recognize_file(tmp_path, language=language)
     finally:
         try:
@@ -313,25 +362,25 @@ def process_image_bytes(
     if not res.get("ok"):
         raise RuntimeError(res.get("error") or "OCR failed")
 
-    lines = _scale_boxes(res.get("lines") or [], scale_x, scale_y)
+    lines = _scale_boxes(res.get("lines") or [], prep["scale_x"], prep["scale_y"])
     text = "\n".join(line["text"] for line in lines if line.get("text"))
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 1)
 
     return {
         "ok": True,
         "filename": filename,
-        "format": orig_format,
-        "width": disp_w,
-        "height": disp_h,
-        "page": safe_page,
-        "page_count": n_frames,
+        "format": prep["format"],
+        "width": prep["width"],
+        "height": prep["height"],
+        "page": prep["page"],
+        "page_count": prep["page_count"],
         "mode": mode,
-        "rotate": rot_norm,
+        "rotate": prep["rotate"],
         "language": res.get("language") or language,
         "text_angle": res.get("text_angle", 0.0),
         "text": text,
         "lines": lines,
         "duration_ms": elapsed_ms,
-        "preview_data_url": preview_data_url,
-        "preview_png_bytes": preview_png_bytes,
+        "preview_data_url": prep["preview_data_url"],
+        "preview_png_bytes": prep["preview_png_bytes"],
     }

@@ -9,6 +9,7 @@ class OcrDocument(models.Model):
     filename = models.CharField(max_length=255)
     image_file = models.FileField(upload_to="uploads/%Y/%m/%d/", blank=True)
     preview_image = models.FileField(upload_to="previews/%Y/%m/%d/", blank=True)
+    preview_data_url = models.TextField(blank=True)
 
     image_format = models.CharField(max_length=32, default="PNG")
     width = models.PositiveIntegerField(default=0)
@@ -41,8 +42,12 @@ class OcrDocument(models.Model):
     def line_count(self) -> int:
         return len(self.lines_json or [])
 
+    def _preview_src(self) -> str:
+        if self.preview_data_url:
+            return self.preview_data_url
+        return self.preview_image.url if self.preview_image else ""
+
     def to_summary_dict(self) -> dict:
-        preview_url = self.preview_image.url if self.preview_image else ""
         return {
             "id": str(self.id),
             "filename": self.filename,
@@ -54,12 +59,11 @@ class OcrDocument(models.Model):
             "language": self.language,
             "line_count": self.line_count,
             "edited_text": self.edited_text,
-            "preview_url": preview_url,
+            "preview_url": self._preview_src(),
             "created_at": self.created_at.isoformat(),
         }
 
     def to_detail_dict(self) -> dict:
-        preview_url = self.preview_image.url if self.preview_image else ""
         return {
             "ok": True,
             "id": str(self.id),
@@ -77,7 +81,7 @@ class OcrDocument(models.Model):
             "edited_text": self.edited_text,
             "lines": self.lines_json or [],
             "duration_ms": self.duration_ms,
-            "preview_url": preview_url,
+            "preview_url": self._preview_src(),
             "created_at": self.created_at.isoformat(),
             "updated_at": self.updated_at.isoformat(),
         }

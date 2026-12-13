@@ -406,6 +406,122 @@
     });
   }
 
+  let tesseractPromise = null;
+
+  function loadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (tesseractPromise) return tesseractPromise;
+    tesseractPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+      s.async = true;
+      s.onload = () => resolve(window.Tesseract);
+      s.onerror = () => reject(new Error("Failed to load Tesseract.js OCR library"));
+      document.head.appendChild(s);
+    });
+    return tesseractPromise;
+  }
+
+  function mapTesseractLang(lang) {
+    if (!lang || lang === "auto") return "eng";
+    if (lang.startsWith("en")) return "eng";
+    return lang;
+  }
+
+  async function runClientTesseractOcr(prepData, existingDocId) {
+    const t0 = performance.now();
+    const Tesseract = await loadTesseract();
+    const langCode = mapTesseractLang(prepData.language);
+    const result = await Tesseract.recognize(prepData.ocr_data_url, langCode);
+
+    const sx = prepData.scale_x || 1;
+    const sy = prepData.scale_y || 1;
+    const rawLines = (result && result.data && result.data.lines) || [];
+    const lines = rawLines
+      .map((l) => {
+        const txt = (l.text || "").trim();
+        const b = l.bbox || { x0: 0, y0: 0, x1: 0, y1: 0 };
+        const words = (l.words || []).map((w) => {
+          const wb = w.bbox || { x0: 0, y0: 0, x1: 0, y1: 0 };
+          return {
+            text: (w.text || "").trim(),
+            x: +(wb.x0 / sx).toFixed(2),
+            y: +(wb.y0 / sy).toFixed(2),
+            w: +((wb.x1 - wb.x0) / sx).toFixed(2),
+            h: +((wb.y1 - wb.y0) / sy).toFixed(2),
+          };
+        });
+        return {
+          text: txt,
+          bbox: {
+            x: +(b.x0 / sx).toFixed(2),
+            y: +(b.y0 / sy).toFixed(2),
+            w: +((b.x1 - b.x0) / sx).toFixed(2),
+            h: +((b.y1 - b.y0) / sy).toFixed(2),
+          },
+          words,
+        };
+      })
+      .filter((l) => l.text.length > 0);
+
+    const text = lines.map((l) => l.text).join("\n") || ((result && result.data && result.data.text) || "").trim();
+    const durationMs = +(performance.now() - t0).toFixed(1);
+
+    const payload = {
+      doc_id: existingDocId || prepData.id || null,
+      filename: prepData.filename,
+      format: prepData.format,
+      width: prepData.width,
+      height: prepData.height,
+      page: prepData.page,
+      page_count: prepData.page_count,
+      mode: prepData.mode,
+      rotate: prepData.rotate,
+      language: langCode,
+      text_angle: 0,
+      duration_ms: durationMs,
+      text,
+      lines,
+      preview_data_url: prepData.preview_data_url,
+    };
+
+    try {
+      const saveRes = await fetch("/api/ocr/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (saveRes.ok) {
+        const saved = await saveRes.json();
+        if (saved && saved.ok && saved.id) {
+          return saved;
+        }
+      }
+    } catch {
+      // still return extracted text even if DB persistence is unavailable
+    }
+
+    return {
+      ok: true,
+      saved: false,
+      filename: prepData.filename,
+      format: prepData.format,
+      width: prepData.width,
+      height: prepData.height,
+      page: prepData.page,
+      page_count: prepData.page_count,
+      mode: prepData.mode,
+      rotate: prepData.rotate,
+      language: langCode,
+      text_angle: 0,
+      duration_ms: durationMs,
+      text,
+      edited_text: text,
+      lines,
+      preview_data_url: prepData.preview_data_url,
+    };
+  }
+
   async function runOcrForItem(item) {
     item.isProcessing = true;
     item.error = null;
@@ -440,9 +556,12 @@
         });
       }
 
-      const data = await res.json();
+      let data = await res.json();
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "Failed to extract text");
+      }
+      if (data.needs_client_ocr) {
+        data = await runClientTesseractOcr(data, item.dbId);
       }
       item.dbId = data.id || item.dbId;
       item.result = data;
