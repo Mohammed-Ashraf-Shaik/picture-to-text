@@ -129,8 +129,6 @@
     const saved = localStorage.getItem("pictext_theme");
     if (saved === "dark" || saved === "light") {
       applyTheme(saved);
-    } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-      applyTheme("dark");
     } else {
       applyTheme("light");
     }
@@ -140,13 +138,10 @@
     const busyCount = state.items.filter((it) => it.isProcessing).length;
     els.statusBadge.classList.remove("busy", "warn");
     if (busyCount > 0) {
-      els.statusBadge.textContent = busyCount > 1 ? `Scanning (${busyCount})...` : "Scanning...";
+      els.statusBadge.textContent = busyCount > 1 ? `Reading (${busyCount})...` : "Reading text...";
       els.statusBadge.classList.add("busy");
-    } else if (!state.dbConnected) {
-      els.statusBadge.textContent = "DB Offline";
-      els.statusBadge.classList.add("warn");
     } else {
-      els.statusBadge.textContent = "Ready · PostgreSQL";
+      els.statusBadge.textContent = "Ready";
     }
   }
 
@@ -164,14 +159,10 @@
           els.languageSelect.appendChild(opt);
         }
       }
-      if (!data.db_connected && data.db_error) {
-        els.statusBadge.title = `PostgreSQL error: ${data.db_error}`;
-      }
       updateStatusBadge();
     } catch {
       state.dbConnected = false;
-      els.statusBadge.textContent = "Offline";
-      els.statusBadge.classList.add("warn");
+      updateStatusBadge();
     }
   }
 
@@ -208,14 +199,7 @@
 
   function renderHistoryList() {
     els.historyList.innerHTML = "";
-    if (!state.dbConnected) {
-      const msg = document.createElement("div");
-      msg.className = "history-empty";
-      msg.textContent = "PostgreSQL is not connected yet. Configure .env and run python manage.py migrate.";
-      els.historyList.appendChild(msg);
-      return;
-    }
-    if (!state.history.length) {
+    if (!state.dbConnected || !state.history.length) {
       const msg = document.createElement("div");
       msg.className = "history-empty";
       msg.textContent = els.historySearchInput.value.trim()

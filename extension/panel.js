@@ -124,9 +124,7 @@
 
   async function initSettingsAndTheme() {
     const stored = await chrome.storage.local.get(["pictextTheme", "pictextSettings", "pictextHistory"]);
-    const theme =
-      stored.pictextTheme ||
-      (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    const theme = stored.pictextTheme || "light";
     document.documentElement.setAttribute("data-theme", theme);
 
     if (stored.pictextSettings) {
@@ -341,7 +339,7 @@
       const isTiff = /\.tiff?$/i.test(item.filename);
 
       if (baseUrl && (state.settings.useServerOcr || isTiff)) {
-        els.loadingText.textContent = "Scanning via PicText server...";
+        els.loadingText.textContent = "Reading text...";
         const res = await syncToServerIfConfigured(item, "ocr");
         if (res && !res.needs_client_ocr) {
           item.previewUrl = res.preview_url
@@ -355,7 +353,7 @@
           item.rawText = res.text || "";
           item.editedText = res.edited_text ?? res.text ?? "";
           item.durationMs = res.duration_ms || +(performance.now() - t0).toFixed(1);
-          item.engineLabel = "Server";
+          item.engineLabel = "Synced";
           await saveToLocalHistory(item);
           return;
         }
@@ -392,14 +390,14 @@
         lines.map((l) => l.text).join("\n") || ((result && result.data && result.data.text) || "").trim();
       item.editedText = item.rawText;
       item.durationMs = +(performance.now() - t0).toFixed(1);
-      item.engineLabel = "Local OCR";
+      item.engineLabel = "Extracted";
 
       await saveToLocalHistory(item);
       if (baseUrl) {
         syncToServerIfConfigured(item, "save").catch(() => {});
       }
     } catch (err) {
-      showToast(err.message || "OCR failed");
+      showToast(err.message || "Could not read text");
     } finally {
       item.isProcessing = false;
       updateStatusBadge();
@@ -410,7 +408,7 @@
   function updateStatusBadge() {
     const busy = state.items.some((it) => it.isProcessing);
     els.statusBadge.classList.toggle("busy", busy);
-    els.statusBadge.textContent = busy ? "Scanning..." : "Ready";
+    els.statusBadge.textContent = busy ? "Reading..." : "Ready";
   }
 
   function getActiveItem() {

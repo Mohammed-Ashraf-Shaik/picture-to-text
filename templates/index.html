@@ -1,10 +1,10 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="en" data-font-scale="normal">
+<html lang="en" data-theme="light" data-font-scale="normal">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PicText | Picture to Copy-Ready Text</title>
+  <title>PicText — Copy Text from Any Picture</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
@@ -24,28 +24,28 @@
     </div>
   </div>
 
-  <!-- Saved PostgreSQL History Drawer -->
+  <!-- Saved History Drawer -->
   <div id="historyBackdrop" class="drawer-backdrop hidden"></div>
-  <aside id="historyDrawer" class="history-drawer hidden" aria-label="Saved OCR History">
+  <aside id="historyDrawer" class="history-drawer hidden" aria-label="Saved History">
     <div class="drawer-header">
       <div>
         <div class="eyebrow-row">
           <span class="pulse-dot emerald"></span>
-          <span class="eyebrow-text">PostgreSQL Archive</span>
+          <span class="eyebrow-text">Saved Library</span>
         </div>
         <h2>Saved History</h2>
-        <span class="subtitle">Search inside any past uploaded picture</span>
+        <span class="subtitle">Search inside any past picture</span>
       </div>
       <button id="closeHistoryBtn" class="btn btn-icon-sm" type="button" title="Close">×</button>
     </div>
     <div class="drawer-search">
-      <input id="historySearchInput" type="search" placeholder="Search saved pictures or extracted text..." />
+      <input id="historySearchInput" type="search" placeholder="Search saved pictures or text..." />
     </div>
     <div id="historyList" class="history-list"></div>
   </aside>
 
   <div class="app-shell">
-    <!-- Top Sticky White Header (VidyaSetu Header Style) -->
+    <!-- Top Sticky White Header -->
     <header class="topbar">
       <div class="topbar-left">
         <button id="sidebarToggleBtn" class="btn btn-icon-sm sidebar-toggle-btn" type="button" title="Toggle Sidebar">
@@ -56,7 +56,7 @@
           </svg>
         </button>
 
-        <div id="brandHomeBtn" class="brand" role="button" tabindex="0" title="Return to home dropzone">
+        <div id="brandHomeBtn" class="brand" role="button" tabindex="0" title="Return to home">
           <div class="brand-logo-tile" aria-hidden="true">
             <svg viewBox="0 0 100 100" fill="none">
               <rect x="14" y="16" width="72" height="68" rx="14" fill="#0f2d5a" />
@@ -68,23 +68,20 @@
           <div class="brand-copy">
             <div class="brand-title-row">
               <h1>PicText</h1>
-              <span class="brand-badge">OCR</span>
             </div>
-            <span class="subtitle">Picture-to-Text Network</span>
+            <span class="subtitle">Copy text from any picture</span>
           </div>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <!-- Font Scaler Bar (IEEE-winners S / M / L) -->
-        <div class="font-scaler" title="Adjust text scale">
+        <div class="font-scaler" title="Adjust text size">
           <button type="button" class="scale-btn" data-scale="small">A-</button>
           <button type="button" class="scale-btn active" data-scale="normal">A</button>
           <button type="button" class="scale-btn" data-scale="large">A+</button>
         </div>
 
-        <!-- Outdoor Sunlight High-Contrast Toggle (WCAG AAA) -->
-        <button id="contrastBtn" class="btn btn-secondary btn-sm" type="button" title="Outdoor High-Contrast Mode (WCAG AAA)">
+        <button id="contrastBtn" class="btn btn-secondary btn-sm" type="button" title="High-Contrast Mode">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="5" />
             <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
@@ -92,14 +89,14 @@
           <span class="hide-sm">Contrast</span>
         </button>
 
-        <label class="lang-picker" title="OCR Recognition Language">
+        <label class="lang-picker" title="Text Language">
           <span>Lang</span>
           <select id="languageSelect">
             <option value="auto">Auto</option>
           </select>
         </label>
 
-        <button id="historyBtn" class="btn btn-secondary btn-sm" type="button" title="Browse saved OCR history in PostgreSQL">
+        <button id="historyBtn" class="btn btn-secondary btn-sm" type="button" title="Browse saved pictures">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10" />
             <polyline points="12 6 12 12 16 14" />
@@ -108,7 +105,7 @@
           <span id="historyCountBadge" class="count-pill">0</span>
         </button>
 
-        <button id="pasteBtn" class="btn btn-secondary btn-sm" type="button" title="Paste image from clipboard (Ctrl+V)">
+        <button id="pasteBtn" class="btn btn-secondary btn-sm" type="button" title="Paste image (Ctrl+V)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <rect x="9" y="9" width="13" height="13" rx="2" />
             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
@@ -138,25 +135,24 @@
       <input id="fileInput" type="file" accept="image/*,.avif,.webp,.tiff,.tif,.bmp,.ico,.tga,.ppm,.svg" multiple hidden />
     </header>
 
-    <!-- Shell Body: Deep Navy Sidebar (#0b1329) + Main Content Canvas -->
+    <!-- Shell Body: Navy Sidebar + Main Content -->
     <div class="shell-body">
       <aside id="appSidebar" class="ieee-sidebar">
         <div class="sidebar-top">
           <div class="sidebar-eyebrow">
             <div class="eyebrow-row">
               <span class="pulse-dot emerald"></span>
-              <span class="sidebar-portal-label">OCR Portal</span>
+              <span class="sidebar-portal-label">Workspace</span>
             </div>
-            <span class="sidebar-chip">Django</span>
           </div>
 
           <nav class="sidebar-nav" aria-label="Workspace Navigation">
-            <button id="navStudioBtn" class="nav-item active" type="button" title="Extract Studio">
+            <button id="navStudioBtn" class="nav-item active" type="button" title="Text Extractor">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="3" y="3" width="18" height="18" rx="3" />
                 <path d="M7 8h10M7 12h7M7 16h10" />
               </svg>
-              <span>Extract Studio</span>
+              <span>Text Extractor</span>
             </button>
 
             <button id="navUploadBtn" class="nav-item" type="button" title="Upload Picture(s)">
@@ -176,11 +172,10 @@
               <span>Paste Screenshot</span>
             </button>
 
-            <button id="navHistoryBtn" class="nav-item" type="button" title="Saved PostgreSQL History">
+            <button id="navHistoryBtn" class="nav-item" type="button" title="Saved History">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <ellipse cx="12" cy="5" rx="9" ry="3" />
-                <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
-                <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
               </svg>
               <span>Saved History</span>
             </button>
@@ -192,81 +187,72 @@
             <div class="identity-row">
               <div class="identity-avatar">PT</div>
               <div class="identity-meta">
-                <div class="identity-title">PicText Engine</div>
+                <div class="identity-title">PicText Studio</div>
                 <span id="statusBadge" class="status-badge">Ready</span>
               </div>
             </div>
             <div class="identity-sub">
-              <span>Formats: All Images</span>
-              <span>DB: PostgreSQL</span>
+              <span>All image types</span>
+              <span>1-click copy</span>
             </div>
           </div>
         </div>
       </aside>
 
       <main class="main-shell">
-        <!-- Hero Landing / Empty State (VidyaSetu Sky-Gradient Hero Card) -->
+        <!-- Centered Hero Dropzone State (Center of Attraction) -->
         <section id="emptyState" class="empty-state">
-          <div class="hero-card">
+          <div class="hero-card hero-centered">
             <div class="hero-orb hero-orb-tr" aria-hidden="true"></div>
             <div class="hero-orb hero-orb-bl" aria-hidden="true"></div>
 
-            <div class="hero-grid">
-              <div class="hero-left">
-                <div class="hero-eyebrow">
-                  <span class="pulse-dot blue"></span>
-                  <span>Instant Visual Text Network</span>
+            <div class="hero-center-stack">
+              <div class="hero-eyebrow">
+                <span class="pulse-dot blue"></span>
+                <span>Instant Picture to Text</span>
+              </div>
+
+              <h2 class="hero-heading">
+                Copy text from any <span class="accent-navy">picture</span>, <span class="accent-sky">instantly.</span>
+              </h2>
+
+              <p class="hero-desc">
+                Drop any photo, screenshot, receipt, or document below and copy all its text in one click.
+              </p>
+
+              <!-- Center-of-Attraction Drop Box -->
+              <div id="dropzone" class="dropzone dropzone-hero" tabindex="0" role="button" aria-label="Upload or drop pictures">
+                <div class="dropzone-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="17 8 12 3 7 8" />
+                    <line x1="12" y1="3" x2="12" y2="15" />
+                  </svg>
                 </div>
-
-                <h2 class="hero-heading">
-                  Copy text<br />
-                  from any<br />
-                  <span class="accent-navy">picture,</span><br />
-                  <span class="accent-sky">anywhere.</span>
-                </h2>
-
-                <p class="hero-desc">
-                  Upload any photo, receipt, screenshot, or scanned document (`JPG`, `PNG`, `WEBP`, `AVIF`, `TIFF`, `BMP`, `GIF`, `SVG`). Extract every line cleanly and copy-paste anywhere in one click.
+                <h3>Drop Picture Here</h3>
+                <p class="dropzone-hint">
+                  Drag &amp; drop one or multiple images, click to browse, or press <kbd>Ctrl</kbd> + <kbd>V</kbd> to paste a screenshot
                 </p>
 
                 <div class="dropzone-cta">
                   <button id="emptyUploadBtn" class="btn btn-primary btn-lg" type="button">
                     Choose Picture(s)
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                      <line x1="5" y1="12" x2="19" y2="12" />
-                      <polyline points="12 5 19 12 12 19" />
-                    </svg>
                   </button>
                   <button id="emptyPasteBtn" class="btn btn-secondary btn-lg" type="button">
-                    Paste with Ctrl+V
+                    Paste from Clipboard
                   </button>
                 </div>
-              </div>
 
-              <div class="hero-right">
-                <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload or drop pictures">
-                  <div class="dropzone-icon">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                      <rect x="3" y="3" width="18" height="18" rx="3" />
-                      <circle cx="8.5" cy="8.5" r="1.5" />
-                      <path d="M21 15l-5-5L5 21" />
-                    </svg>
-                  </div>
-                  <h3>Drop Picture(s) Here</h3>
-                  <p class="dropzone-hint">
-                    Click to browse, drag &amp; drop multiple files, or press <kbd>Ctrl</kbd> + <kbd>V</kbd>
-                  </p>
-                  <div class="format-chips">
-                    <span>JPG</span>
-                    <span>PNG</span>
-                    <span>WEBP</span>
-                    <span>AVIF</span>
-                    <span>TIFF</span>
-                    <span>BMP</span>
-                    <span>GIF</span>
-                    <span>SVG</span>
-                    <span>ICO</span>
-                  </div>
+                <div class="format-chips">
+                  <span>JPG</span>
+                  <span>PNG</span>
+                  <span>WEBP</span>
+                  <span>AVIF</span>
+                  <span>TIFF</span>
+                  <span>BMP</span>
+                  <span>GIF</span>
+                  <span>SVG</span>
+                  <span>ICO</span>
                 </div>
               </div>
             </div>
@@ -293,7 +279,7 @@
             <div class="pane pane-image">
               <div class="pane-toolbar">
                 <div class="toolbar-group">
-                  <span class="pane-eyebrow">Source Picture</span>
+                  <span class="pane-eyebrow">Picture</span>
                   <button id="rotateLeftBtn" class="btn btn-icon-sm" type="button" title="Rotate 90° left">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <path d="M2.5 2v6h6M2.66 15.57a10 10 0 1 0 .57-8.38" />
@@ -304,7 +290,7 @@
                       <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38" />
                     </svg>
                   </button>
-                  <select id="modeSelect" class="select-sm" title="Image preprocessing mode">
+                  <select id="modeSelect" class="select-sm" title="Image clarity mode">
                     <option value="auto">Mode: Auto</option>
                     <option value="standard">Mode: Standard</option>
                     <option value="enhance">Mode: Enhance Contrast</option>

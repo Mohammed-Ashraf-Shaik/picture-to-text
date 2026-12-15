@@ -1,12 +1,13 @@
-:root {
+:root,
+[data-theme="light"] {
   --bg: #f1f5f9;
   --surface: #ffffff;
   --surface-alt: #f8fafc;
   --surface-hover: #f0f7ff;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
+  --border: #cbd5e1;
+  --border-strong: #94a3b8;
   --text: #0f172a;
-  --text-muted: #64748b;
+  --text-muted: #334155;
   --navy-bar: #0b1329;
   --accent: #0f5ca8;
   --accent-bright: #2563eb;
@@ -227,16 +228,18 @@ body { display: flex; flex-direction: column; }
   width: 100%;
   max-width: 580px;
   background: linear-gradient(135deg, #e0f2fe 0%, #f0f9ff 52%, #dbeafe 100%);
-  border: 1px solid #bae6fd;
+  color: #0f172a;
+  border: 2px dashed #3b82f6;
   border-radius: 24px;
-  padding: 26px 22px;
+  padding: 28px 22px;
   text-align: center;
   cursor: pointer;
   box-shadow: 0 14px 30px -12px rgba(15, 23, 42, 0.14);
 }
 [data-theme="dark"] .dropzone {
   background: linear-gradient(135deg, #0f1e3a 0%, #111c33 55%, #162647 100%);
-  border-color: #1e3a5f;
+  color: #f8fafc;
+  border-color: #3b82f6;
 }
 .dropzone:hover { border-color: #2563eb; }
 

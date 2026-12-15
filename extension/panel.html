@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -23,13 +23,13 @@
       </div>
       <div class="modal-body">
         <label class="field-label">
-          <span>PicText Django / PostgreSQL Server URL (Optional)</span>
-          <input id="serverUrlInput" type="url" placeholder="e.g. http://127.0.0.1:8000 or https://your-app.vercel.app" />
-          <small>Leave blank to run 100% locally offline inside the extension. Set a server URL to sync extracted text to PostgreSQL or decode TIFF files.</small>
+          <span>Cloud Sync URL (Optional)</span>
+          <input id="serverUrlInput" type="url" placeholder="e.g. https://your-pictext-app.vercel.app" />
+          <small>Leave blank to extract text directly in your browser. Add a link only if you want to sync your saved scans.</small>
         </label>
         <label class="field-check">
           <input id="useServerOcrCheck" type="checkbox" />
-          <span>Prefer server OCR when Server URL is set (faster on Windows)</span>
+          <span>Use cloud sync when URL is set</span>
         </label>
       </div>
       <div class="modal-footer">
@@ -65,7 +65,6 @@
       <div>
         <div class="brand-row">
           <h1>PicText</h1>
-          <span class="brand-pill">OCR</span>
         </div>
         <span id="statusBadge" class="status-badge">Ready</span>
       </div>
@@ -86,9 +85,9 @@
     <!-- Empty State -->
     <section id="emptyState" class="empty-state">
       <div id="dropzone" class="dropzone" tabindex="0">
-        <div class="hero-eyebrow">Visual Text Extraction Network</div>
-        <h2>Extract &amp; Copy Text from Any Picture</h2>
-        <p>Drop a picture here, press <kbd>Ctrl</kbd>+<kbd>V</kbd> to paste a screenshot, upload a file, or snip any text directly off a webpage.</p>
+        <div class="hero-eyebrow">Instant Picture to Text</div>
+        <h2>Drop Picture Here</h2>
+        <p>Drag &amp; drop any picture, press <kbd>Ctrl</kbd>+<kbd>V</kbd> to paste a screenshot, or snip any text from your screen.</p>
         <div class="cta-row">
           <button id="emptySnipBtn" class="btn btn-primary" type="button">Snip Screen Area</button>
           <button id="emptyUploadBtn" class="btn btn-secondary" type="button">Choose Picture</button>
