@@ -1207,5 +1207,61 @@
   });
 
   initTheme();
+
+  // IEEE-winners Shell Controls: Sidebar, Font Scaler, Outdoor High-Contrast
+  const appSidebar = document.getElementById("appSidebar");
+  const sidebarToggleBtn = document.getElementById("sidebarToggleBtn");
+  const brandHomeBtn = document.getElementById("brandHomeBtn");
+  const navStudioBtn = document.getElementById("navStudioBtn");
+  const navUploadBtn = document.getElementById("navUploadBtn");
+  const navPasteBtn = document.getElementById("navPasteBtn");
+  const navHistoryBtn = document.getElementById("navHistoryBtn");
+  const contrastBtn = document.getElementById("contrastBtn");
+
+  if (sidebarToggleBtn && appSidebar) {
+    sidebarToggleBtn.addEventListener("click", () => {
+      appSidebar.classList.toggle("collapsed");
+    });
+  }
+  if (brandHomeBtn) {
+    brandHomeBtn.addEventListener("click", () => {
+      state.items = [];
+      state.activeId = null;
+      render();
+    });
+  }
+  if (navStudioBtn) {
+    navStudioBtn.addEventListener("click", () => {
+      closeHistoryDrawer();
+    });
+  }
+  if (navUploadBtn) navUploadBtn.addEventListener("click", () => els.fileInput.click());
+  if (navPasteBtn) navPasteBtn.addEventListener("click", pasteFromClipboardButton);
+  if (navHistoryBtn) navHistoryBtn.addEventListener("click", openHistoryDrawer);
+
+  document.querySelectorAll(".scale-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const scale = btn.dataset.scale || "normal";
+      document.documentElement.setAttribute("data-font-scale", scale);
+      document.querySelectorAll(".scale-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      localStorage.setItem("pictext_font_scale", scale);
+    });
+  });
+  const savedScale = localStorage.getItem("pictext_font_scale");
+  if (savedScale) {
+    document.documentElement.setAttribute("data-font-scale", savedScale);
+    document.querySelectorAll(".scale-btn").forEach((b) => b.classList.toggle("active", b.dataset.scale === savedScale));
+  }
+
+  if (contrastBtn) {
+    const savedContrast = localStorage.getItem("pictext_outdoor_contrast") === "1";
+    document.documentElement.classList.toggle("outdoor-contrast", savedContrast);
+    contrastBtn.addEventListener("click", () => {
+      const active = document.documentElement.classList.toggle("outdoor-contrast");
+      localStorage.setItem("pictext_outdoor_contrast", active ? "1" : "0");
+      showToast(active ? "Outdoor High-Contrast ON (WCAG AAA)" : "Outdoor High-Contrast OFF");
+    });
+  }
+
   loadHealth().then(() => fetchHistory());
 })();

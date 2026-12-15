@@ -59,9 +59,14 @@
 
   <header class="topbar">
     <div class="brand">
-      <img src="icons/icon48.png" alt="" class="brand-icon" />
+      <div class="brand-logo-tile">
+        <img src="icons/icon48.png" alt="" />
+      </div>
       <div>
-        <h1>PicText</h1>
+        <div class="brand-row">
+          <h1>PicText</h1>
+          <span class="brand-pill">OCR</span>
+        </div>
         <span id="statusBadge" class="status-badge">Ready</span>
       </div>
     </div>
@@ -81,6 +86,7 @@
     <!-- Empty State -->
     <section id="emptyState" class="empty-state">
       <div id="dropzone" class="dropzone" tabindex="0">
+        <div class="hero-eyebrow">Visual Text Extraction Network</div>
         <h2>Extract &amp; Copy Text from Any Picture</h2>
         <p>Drop a picture here, press <kbd>Ctrl</kbd>+<kbd>V</kbd> to paste a screenshot, upload a file, or snip any text directly off a webpage.</p>
         <div class="cta-row">
