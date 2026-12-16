@@ -1,4 +1,5 @@
 import uuid
+
 from django.db import models
 
 
@@ -6,6 +7,9 @@ class OcrDocument(models.Model):
     """Stores an uploaded picture, its OCR metadata, bounding boxes, and copyable text."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    library_id = models.UUIDField(null=True, editable=False, db_index=True)
+    # A single PNG preview cannot reproduce the other frames on a rescan.
+    original_frames = models.BinaryField(null=True, editable=False)
     filename = models.CharField(max_length=255)
     image_file = models.FileField(upload_to="uploads/%Y/%m/%d/", blank=True)
     preview_image = models.FileField(upload_to="previews/%Y/%m/%d/", blank=True)

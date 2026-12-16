@@ -116,7 +116,10 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "/static/"
-STATICFILES_DIRS = [BASE_DIR / "static"]
+STATICFILES_DIRS = [
+    BASE_DIR / "static",
+    ("tesseract", BASE_DIR / "extension" / "vendor" / "tesseract"),
+]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # Allow WhiteNoise to serve directly from STATICFILES_DIRS if collectstatic wasn't run

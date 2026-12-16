@@ -1,47 +1,74 @@
-# PicText — Picture to Copy-Ready Text (Django + PostgreSQL)
+# PicText
 
-A Django + PostgreSQL web application for extracting, editing, searching, and copying text from any picture format (`JPG`, `PNG`, `WEBP`, `AVIF`, `BMP`, `TIFF`, `GIF`, `SVG`, `ICO`, and more).
+PicText turns photos, screenshots and documents into editable text. Open a sample receipt, note or boarding pass to try the complete scan flow without saving a picture.
 
-## Features
-- **Any Image Input**: Drag & drop, browse files, or paste screenshots directly with `Ctrl + V`.
-- **PostgreSQL Persistence & Search**: Every scanned picture, PNG preview, bounding-box JSON (`JSONB`), and edited text is stored in PostgreSQL and searchable from the **History** drawer or Django Admin (`/admin/`).
-- **Interactive Text Boxes**: Hover or click highlighted text boxes directly on the image to copy individual lines.
-- **Copy-Ready Text Studio**: One-click **Copy All Text** (`Ctrl + Shift + C`), **Line Cards** view, text cleanup tools (*Join Paragraph*, *Clean Spaces*, *Remove Blank Lines*), search/filter, and `.txt` export.
-- **Image Preprocessing & Rotation**: Rotate (`90°`/`180°`/`270°`) and switch between `Auto`, `Standard`, `Enhance Contrast`, `Dark / Invert`, and `Scan (B&W)` modes (re-scans directly from the stored image).
+## Scan and edit
 
-## Setup (Windows + PostgreSQL)
+- Choose a language, then drop files, paste a screenshot or use **Take photo** on a phone. Multiple pictures are processed in order.
+- Scan JPEG, PNG, HEIC/HEIF, WebP, AVIF, BMP, TIFF, GIF, SVG or ICO images. Browsers render SVG files into PNG before upload. The file limit is 20 MB per image, or 4 MB when `VERCEL=1`. The server accepts images up to 50 megapixels and resizes large previews for OCR.
+- Use the rotation controls, page arrows and scan modes for sideways photos, multi-page files and faint text. Each saved document keeps the current page's text. Copy or download edited text before switching pages.
+- Edit text directly, clean up spacing, filter **Lines** or click a highlighted box to copy the original line. Use **Copy text**, Ctrl+Shift+C or the download button for a UTF-8 text file.
+- Search saved scans in **History**. **Clear** closes the workspace. **Delete** in History removes the stored scan.
+- Adjust text size and contrast in display settings. Theme and display preferences stay in the browser when local storage is available.
 
-1. **Create virtual environment and install dependencies** (if not already set up):
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\pip install -r requirements.txt
-   ```
+## How scanning and storage work
 
-2. **Create the PostgreSQL database** (e.g. `pictext`):
-   ```sql
-   CREATE DATABASE pictext;
-   ```
+Django receives the picture for preprocessing on every scan. On Windows the app uses Windows.Media.Ocr when available. The browser fallback uses the Tesseract.js worker and English data already bundled in `extension/vendor/tesseract`. Other browser OCR languages, including Hindi, Tamil and Telugu, require a language data download from jsDelivr on first use. Native languages depend on the installed Windows packs.
 
-3. **Configure `.env`** (copy `.env.example` to `.env` and fill in your PostgreSQL password):
-   ```powershell
-   Copy-Item .env.example .env
-   ```
+**Save to history** is on by default. Turn it off before adding files to skip persistence. Sample scans always skip persistence. If saving fails, copy or download the result before leaving the page.
 
-4. **Run Django migrations & start server**:
-   ```powershell
-   .\.venv\Scripts\python.exe manage.py migrate
-   .\.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
-   ```
-   Or double-click `start.bat` and open `http://127.0.0.1:8000`.
+New website scans are grouped by a signed browser cookie lasting one year. Clearing the cookie, switching browsers or changing the Django signing key can remove access to this history. Stored records remain in the database until deleted. This is browser-based history without user accounts. Administrators can access stored scans in Django admin.
 
-## Chrome / Edge Browser Extension (`extension/`)
+## Upgrading an existing installation
 
-1. Open `chrome://extensions` (or `edge://extensions`).
-2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and select the `extension` folder inside this repository.
-4. Click the **PicText** icon in your toolbar to open the Side Panel:
-   - **Snip Screen** to drag over any text, video, or image on any webpage.
-   - **Upload**, **Drag & Drop**, or **`Ctrl + V` Paste** any picture.
-   - **Right-click any image** on any webpage -> **PicText: Extract text from this picture**.
-   - Works offline out of the box, or enter your Django/Vercel Server URL in **⚙ Settings** to sync with PostgreSQL.
+Install the new dependencies, apply migration `0003_scan_library_and_frames` and refresh static assets before serving the updated website.
 
+```sh
+python -m pip install -r requirements.txt
+python manage.py migrate
+python manage.py collectstatic --noinput
+```
+
+The migration adds nullable fields for the browser library and original multi-page images. Older rows have no browser identifier. They remain available in Django admin and are excluded from visitors' history. The extension retains its own local history. Extension uploads without the website cookie are also available to administrators.
+
+Keep `extension/vendor/tesseract` in the deployment package until static files are collected. The website uses a local copy of DM Sans from `@fontsource-variable/dm-sans` 5.3.1 under the [SIL Open Font License](static/fonts/OFL.txt).
+
+## Local setup
+
+Use Python 3.12 or newer and a virtual environment. On Windows, activate with `.venv\Scripts\Activate.ps1` in PowerShell.
+
+```sh
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+For PostgreSQL, create a database named `pictext` and copy `.env.example` to `.env`. Set the database credentials and a stable, random `DJANGO_SECRET_KEY`. You can also provide `DATABASE_URL`. For a quick local trial with SQLite, set `DJANGO_TEST_SQLITE=1` in `.env`.
+
+```sh
+python manage.py migrate
+python manage.py runserver 127.0.0.1:8000
+```
+
+Open [PicText](http://127.0.0.1:8000). On Windows, `start.bat` also launches the configured development server. For a hosted installation, configure the allowed host, turn off debug mode and use HTTPS for browser clipboard features.
+
+## Tests
+
+Use a separate test database. Run the API and image-processing suite with `python manage.py test`. The Windows tests replace just the PowerShell worker so both server paths can be exercised on Linux.
+
+To also run the end-to-end Chromium tests with real English recognition and third-party requests blocked, install Playwright in your development environment.
+
+```sh
+python -m pip install playwright
+python -m playwright install chromium
+DJANGO_TEST_SQLITE=1 PICTEXT_BROWSER_TESTS=1 python manage.py test
+```
+
+Set `CHROMIUM_PATH` to use an existing Chromium executable. Leave `DJANGO_TEST_SQLITE` unset to test against PostgreSQL with a database user that can create the temporary test database.
+
+## Chrome and Edge extension
+
+1. Open `chrome://extensions` or `edge://extensions` and turn on developer mode.
+2. Click **Load unpacked** and select the `extension` directory.
+3. Click the PicText toolbar icon to open the side panel. Use **Snip Screen** to select part of a page, upload an image or paste a screenshot. You can also right-click an image to start extraction.
+4. English recognition works locally. To sync results to the Django server, enter its URL in extension settings.

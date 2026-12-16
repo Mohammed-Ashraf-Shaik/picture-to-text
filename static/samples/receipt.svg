@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 740" width="660" height="740">
+  <rect width="660" height="740" fill="#fffdf8"/>
+  <g font-family="monospace" fill="#372817" font-size="36">
+    <text font-weight="bold" font-size="54" x="330" y="105" text-anchor="middle">DAILY BREW</text>
+    <text x="330" y="176" text-anchor="middle">ORDER 128</text>
+    <path d="M60 220H600M60 479H600" stroke="#967654" stroke-width="4" stroke-dasharray="14 10"/>
+    <text x="60" y="296">Cappuccino</text><text x="495" y="296">4.50</text>
+    <text x="60" y="363">Croissant</text><text x="495" y="363">3.00</text>
+    <text x="60" y="430">Tea</text><text x="495" y="430">2.00</text>
+    <g font-weight="bold"><text x="60" y="562">TOTAL</text><text x="495" y="562">9.50</text></g>
+    <text x="330" y="670" text-anchor="middle">Thank you!</text>
+  </g>
+</svg>

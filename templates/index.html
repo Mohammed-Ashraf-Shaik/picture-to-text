@@ -2,414 +2,195 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="light" data-font-scale="normal">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PicText — Copy Text from Any Picture</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{% static 'styles.css' %}" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PicText · Picture to text</title>
+  <meta name="description" content="Extract editable text from photos, screenshots and documents. Copy lines or download a text file.">
+  <link rel="icon" type="image/svg+xml" href="{% static 'pictext.svg' %}">
+  <link rel="preload" href="{% static 'fonts/dm-sans.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{% static 'styles.css' %}">
+  <script defer src="{% static 'recognition.js' %}" data-engine="{% static 'tesseract/' %}"></script>
+  <script defer src="{% static 'app.js' %}"></script>
 </head>
 <body>
-  <!-- Global Drag & Drop Overlay -->
-  <div id="globalDropOverlay" class="global-drop-overlay hidden" aria-hidden="true">
-    <div class="global-drop-card">
-      <svg class="icon-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-        <polyline points="17 8 12 3 7 8" />
-        <line x1="12" y1="3" x2="12" y2="15" />
-      </svg>
-      <h2>Drop picture(s) anywhere</h2>
-      <p>Supports JPG, PNG, WEBP, AVIF, BMP, TIFF, GIF, SVG, ICO &amp; more</p>
-    </div>
-  </div>
-
-  <!-- Saved History Drawer -->
-  <div id="historyBackdrop" class="drawer-backdrop hidden"></div>
-  <aside id="historyDrawer" class="history-drawer hidden" aria-label="Saved History">
-    <div class="drawer-header">
-      <div>
-        <div class="eyebrow-row">
-          <span class="pulse-dot emerald"></span>
-          <span class="eyebrow-text">Saved Library</span>
-        </div>
-        <h2>Saved History</h2>
-        <span class="subtitle">Search inside any past picture</span>
-      </div>
-      <button id="closeHistoryBtn" class="btn btn-icon-sm" type="button" title="Close">×</button>
-    </div>
-    <div class="drawer-search">
-      <input id="historySearchInput" type="search" placeholder="Search saved pictures or text..." />
-    </div>
-    <div id="historyList" class="history-list"></div>
-  </aside>
-
-  <div class="app-shell">
-    <!-- Top Sticky White Header -->
-    <header class="topbar">
-      <div class="topbar-left">
-        <button id="sidebarToggleBtn" class="btn btn-icon-sm sidebar-toggle-btn" type="button" title="Toggle Sidebar">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="3" y1="6" x2="21" y2="6" />
-            <line x1="3" y1="12" x2="21" y2="12" />
-            <line x1="3" y1="18" x2="21" y2="18" />
-          </svg>
+  {% include "icons.html" %}
+  <header>
+    <div class="topbar">
+      <button id="brandHomeBtn" class="brand" aria-label="PicText home">
+        <img src="{% static 'pictext.svg' %}" width="36" height="36" alt="">PicText
+      </button>
+      <nav aria-label="Tools">
+        <button id="helpBtn" class="quiet" aria-label="How it works" title="How it works">
+          <svg aria-hidden="true"><use href="#help"/></svg><span>How it works</span>
         </button>
+        <button id="historyBtn" class="quiet" aria-label="History"><svg aria-hidden="true"><use href="#history"/></svg><span>History</span></button>
+        <span class="divider"></span>
+        <button id="themeBtn" class="icon quiet" aria-label="Dark mode" title="Dark mode" aria-pressed="false">
+          <svg aria-hidden="true"><use id="themeIcon" href="#moon"/></svg>
+        </button>
+        <button id="settingsBtn" class="icon quiet" aria-label="Display settings" title="Display settings">
+          <svg aria-hidden="true"><use href="#settings"/></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
 
-        <div id="brandHomeBtn" class="brand" role="button" tabindex="0" title="Return to home">
-          <div class="brand-logo-tile" aria-hidden="true">
-            <svg viewBox="0 0 100 100" fill="none">
-              <rect x="14" y="16" width="72" height="68" rx="14" fill="#0f2d5a" />
-              <rect x="22" y="24" width="56" height="52" rx="9" fill="#1e40af" />
-              <path d="M32 39 H68 M32 51 H56 M32 63 H68" stroke="#ffffff" stroke-width="7" stroke-linecap="round" />
-              <circle cx="72" cy="34" r="6" fill="#d97706" />
-            </svg>
+  <input id="fileInput" type="file" accept="image/*,.heic,.heif,.avif,.tiff,.tif,.bmp,.ico,.tga,.ppm,.svg" multiple hidden>
+  <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
+  <div id="globalDropOverlay" hidden>Drop images to scan</div>
+  <main data-upload-mb="{{ upload_mb }}">
+    <section id="emptyState" aria-labelledby="title">
+      <h1 id="title">Picture to <span>text<svg viewBox="0 0 116 14" preserveAspectRatio="none" aria-hidden="true"><path d="M3 11Q52 -2 113 7Q64 4 19 12Z"/></svg></span></h1>
+      <p class="intro">Turn photos, screenshots and documents into editable text.</p>
+
+      <div class="upload-card">
+        <div id="dropzone">
+          <img class="artwork" src="{% static 'scan.svg' %}" width="196" height="122" alt="" draggable="false">
+          <h2><span class="desktop">Drag and drop images here</span><span class="mobile">Add a picture</span></h2>
+          <p class="formats">JPG, PNG, HEIC, WebP, TIFF and more <span>·</span> Up to {{ upload_mb }} MB each</p>
+          <div class="actions">
+            <button class="primary" data-browse><svg aria-hidden="true"><use href="#upload"/></svg>Choose images</button>
+            <button class="secondary" data-paste><svg aria-hidden="true"><use href="#paste"/></svg>Paste image <kbd>Ctrl V</kbd></button>
+            <button class="secondary mobile" data-camera><svg aria-hidden="true"><use href="#camera"/></svg>Take photo</button>
           </div>
-          <div class="brand-copy">
-            <div class="brand-title-row">
-              <h1>PicText</h1>
-            </div>
-            <span class="subtitle">Copy text from any picture</span>
-          </div>
+        </div>
+        <div class="options">
+          <label class="language"><svg aria-hidden="true"><use href="#globe"/></svg><span>Text language</span>
+            <span class="picker">
+              <select id="languageSelect"><option value="auto">Default</option></select>
+              <svg aria-hidden="true"><use href="#down"/></svg>
+            </span>
+          </label>
+          <label class="switch" title="Save pictures and text on the server for this browser">
+            Save to history<input id="saveToggle" type="checkbox" role="switch" checked>
+          </label>
         </div>
       </div>
-
-      <div class="topbar-actions">
-        <div class="font-scaler" title="Adjust text size">
-          <button type="button" class="scale-btn" data-scale="small">A-</button>
-          <button type="button" class="scale-btn active" data-scale="normal">A</button>
-          <button type="button" class="scale-btn" data-scale="large">A+</button>
+      <p id="serviceNotice" role="status" hidden></p>
+      <div class="samples">
+        <h2>Try a sample</h2>
+        <div class="sample-list">
+          <button data-sample="receipt"><span><img src="{% static 'samples/receipt.svg' %}" alt=""></span>Receipt</button>
+          <button data-sample="notes"><span><img src="{% static 'samples/notes.svg' %}" alt=""></span>Notes</button>
+          <button data-sample="ticket"><span><img src="{% static 'samples/ticket.svg' %}" alt=""></span>Ticket</button>
         </div>
-
-        <button id="contrastBtn" class="btn btn-secondary btn-sm" type="button" title="High-Contrast Mode">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="5" />
-            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-          </svg>
-          <span class="hide-sm">Contrast</span>
-        </button>
-
-        <label class="lang-picker" title="Text Language">
-          <span>Lang</span>
-          <select id="languageSelect">
-            <option value="auto">Auto</option>
-          </select>
-        </label>
-
-        <button id="historyBtn" class="btn btn-secondary btn-sm" type="button" title="Browse saved pictures">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10" />
-            <polyline points="12 6 12 12 16 14" />
-          </svg>
-          <span class="hide-sm">History</span>
-          <span id="historyCountBadge" class="count-pill">0</span>
-        </button>
-
-        <button id="pasteBtn" class="btn btn-secondary btn-sm" type="button" title="Paste image (Ctrl+V)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="9" y="9" width="13" height="13" rx="2" />
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-          </svg>
-          <span class="hide-sm">Paste</span>
-        </button>
-
-        <button id="uploadBtn" class="btn btn-primary btn-sm" type="button">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="17 8 12 3 7 8" />
-            <line x1="12" y1="3" x2="12" y2="15" />
-          </svg>
-          <span>Upload Picture</span>
-        </button>
-
-        <button id="themeBtn" class="btn btn-icon-sm" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">
-          <svg id="themeIconSun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="5" />
-            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
-          </svg>
-          <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-          </svg>
-        </button>
       </div>
-      <input id="fileInput" type="file" accept="image/*,.avif,.webp,.tiff,.tif,.bmp,.ico,.tga,.ppm,.svg" multiple hidden />
-    </header>
+      <noscript>Enable JavaScript to choose an image and extract text.</noscript>
+    </section>
 
-    <!-- Shell Body: Navy Sidebar + Main Content -->
-    <div class="shell-body">
-      <aside id="appSidebar" class="ieee-sidebar">
-        <div class="sidebar-top">
-          <div class="sidebar-eyebrow">
-            <div class="eyebrow-row">
-              <span class="pulse-dot emerald"></span>
-              <span class="sidebar-portal-label">Workspace</span>
+    <section id="workspace" aria-labelledby="workspaceTitle" hidden>
+      <h1 id="workspaceTitle" class="sr-only">Scan workspace</h1>
+      <div class="workspace-bar">
+        <div class="group">
+          <button class="primary" data-browse><svg aria-hidden="true"><use href="#add"/></svg>Add images</button>
+          <button class="secondary" data-paste><svg aria-hidden="true"><use href="#paste"/></svg>Paste</button>
+          <button class="secondary mobile icon" data-camera aria-label="Take photo"><svg aria-hidden="true"><use href="#camera"/></svg></button>
+        </div>
+        <div class="group">
+          <button class="secondary" id="copyAllQueueBtn" hidden>Copy all images</button>
+          <button class="quiet" id="clearQueueBtn">Clear</button>
+        </div>
+      </div>
+      <div id="queueList" aria-label="Open pictures"></div>
+      <div class="split">
+        <section class="pane image-pane" aria-label="Image preview">
+          <div class="bar">
+            <h2>Image</h2>
+            <div class="group">
+              <button class="icon quiet flip" id="rotateLeftBtn" title="Rotate left" aria-label="Rotate left"><svg aria-hidden="true"><use href="#rotate"/></svg></button>
+              <button class="icon quiet" id="rotateRightBtn" title="Rotate right" aria-label="Rotate right"><svg aria-hidden="true"><use href="#rotate"/></svg></button>
+              <select aria-label="Image processing" id="modeSelect">
+                <option value="auto">Auto</option>
+                <option value="standard">Original</option>
+                <option value="enhance">Enhance</option>
+                <option value="invert">Invert</option>
+                <option value="binarize">Black &amp; white</option>
+              </select>
+              <select aria-label="Text language" id="scanLanguage"><option value="auto">Default</option></select>
             </div>
           </div>
-
-          <nav class="sidebar-nav" aria-label="Workspace Navigation">
-            <button id="navStudioBtn" class="nav-item active" type="button" title="Text Extractor">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="3" width="18" height="18" rx="3" />
-                <path d="M7 8h10M7 12h7M7 16h10" />
-              </svg>
-              <span>Text Extractor</span>
-            </button>
-
-            <button id="navUploadBtn" class="nav-item" type="button" title="Upload Picture(s)">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" y1="3" x2="12" y2="15" />
-              </svg>
-              <span>Upload Picture</span>
-            </button>
-
-            <button id="navPasteBtn" class="nav-item" type="button" title="Paste Screenshot">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="9" y="9" width="13" height="13" rx="2" />
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-              </svg>
-              <span>Paste Screenshot</span>
-            </button>
-
-            <button id="navHistoryBtn" class="nav-item" type="button" title="Saved History">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
-              <span>Saved History</span>
-            </button>
-          </nav>
-        </div>
-
-        <div class="sidebar-footer">
-          <div class="sidebar-identity-card">
-            <div class="identity-row">
-              <div class="identity-avatar">PT</div>
-              <div class="identity-meta">
-                <div class="identity-title">PicText Studio</div>
-                <span id="statusBadge" class="status-badge">Ready</span>
+          <div class="stage-frame">
+            <div id="imageStage">
+              <div id="canvasWrapper">
+                <img id="previewImg" alt="Picture being scanned">
+                <div id="bboxOverlay"></div>
               </div>
             </div>
-            <div class="identity-sub">
-              <span>All image types</span>
-              <span>1-click copy</span>
-            </div>
+            <div id="imageLoading" role="status" hidden><span class="spinner"></span><span id="progress"></span></div>
           </div>
-        </div>
-      </aside>
-
-      <main class="main-shell">
-        <!-- Centered Hero Dropzone State (Center of Attraction) -->
-        <section id="emptyState" class="empty-state">
-          <div class="hero-card hero-centered">
-            <div class="hero-orb hero-orb-tr" aria-hidden="true"></div>
-            <div class="hero-orb hero-orb-bl" aria-hidden="true"></div>
-
-            <div class="hero-center-stack">
-              <div class="hero-eyebrow">
-                <span class="pulse-dot blue"></span>
-                <span>Instant Picture to Text</span>
-              </div>
-
-              <h2 class="hero-heading">
-                Copy text from any <span class="accent-navy">picture</span>, <span class="accent-sky">instantly.</span>
-              </h2>
-
-              <p class="hero-desc">
-                Drop any photo, screenshot, receipt, or document below and copy all its text in one click.
-              </p>
-
-              <!-- Center-of-Attraction Drop Box -->
-              <div id="dropzone" class="dropzone dropzone-hero" tabindex="0" role="button" aria-label="Upload or drop pictures">
-                <div class="dropzone-icon">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                    <polyline points="17 8 12 3 7 8" />
-                    <line x1="12" y1="3" x2="12" y2="15" />
-                  </svg>
-                </div>
-                <h3>Drop Picture Here</h3>
-                <p class="dropzone-hint">
-                  Drag &amp; drop one or multiple images, click to browse, or press <kbd>Ctrl</kbd> + <kbd>V</kbd> to paste a screenshot
-                </p>
-
-                <div class="dropzone-cta">
-                  <button id="emptyUploadBtn" class="btn btn-primary btn-lg" type="button">
-                    Choose Picture(s)
-                  </button>
-                  <button id="emptyPasteBtn" class="btn btn-secondary btn-lg" type="button">
-                    Paste from Clipboard
-                  </button>
-                </div>
-
-                <div class="format-chips">
-                  <span>JPG</span>
-                  <span>PNG</span>
-                  <span>WEBP</span>
-                  <span>AVIF</span>
-                  <span>TIFF</span>
-                  <span>BMP</span>
-                  <span>GIF</span>
-                  <span>SVG</span>
-                  <span>ICO</span>
-                </div>
-              </div>
+          <div class="bar">
+            <label><input type="checkbox" id="overlayToggle" checked>Text boxes</label>
+            <div id="pageNav" class="group" hidden>
+              <button class="icon quiet" id="prevPageBtn" aria-label="Previous page">‹</button>
+              <span id="pageLabel"></span>
+              <button class="icon quiet" id="nextPageBtn" aria-label="Next page">›</button>
+            </div>
+            <div class="group zoom">
+              <button class="icon quiet" id="zoomOutBtn" aria-label="Zoom out" title="Zoom out"><svg aria-hidden="true"><use href="#minus"/></svg></button>
+              <button class="icon quiet" id="zoomFitBtn" aria-label="Fit image" title="Fit image"><svg aria-hidden="true"><use href="#fit"/></svg></button>
+              <button class="icon quiet" id="zoomInBtn" aria-label="Zoom in" title="Zoom in"><svg aria-hidden="true"><use href="#add"/></svg></button>
             </div>
           </div>
         </section>
 
-        <!-- Active Workspace -->
-        <section id="workspace" class="workspace hidden">
-          <!-- Multi-Image Filmstrip -->
-          <div id="queueBar" class="queue-bar">
-            <div id="queueList" class="queue-list"></div>
-            <div class="queue-actions">
-              <button id="copyAllQueueBtn" class="btn btn-secondary btn-sm hidden" type="button" title="Copy text from all loaded pictures">
-                Copy All Pictures
-              </button>
-              <button id="clearQueueBtn" class="btn btn-ghost btn-sm" type="button" title="Clear workspace view">
-                Clear View
-              </button>
+        <section class="pane text-pane" aria-label="Extracted text">
+          <div class="bar">
+            <div class="segmented" role="group" aria-label="Text view">
+              <button id="viewEditorBtn" aria-pressed="true">Edit text</button>
+              <button id="viewLinesBtn" aria-pressed="false">Lines</button>
+            </div>
+            <div class="group">
+              <button class="secondary icon" id="downloadTxtBtn" title="Download .txt" aria-label="Download text file"><svg aria-hidden="true"><use href="#download"/></svg></button>
+              <button class="primary" id="copyAllBtn" title="Copy text (Ctrl+Shift+C)"><svg aria-hidden="true"><use href="#copy"/></svg><span id="copyAllLabel">Copy text</span></button>
             </div>
           </div>
-
-          <div class="split-grid">
-            <!-- Left Pane: Picture & Interactive Boxes -->
-            <div class="pane pane-image">
-              <div class="pane-toolbar">
-                <div class="toolbar-group">
-                  <span class="pane-eyebrow">Picture</span>
-                  <button id="rotateLeftBtn" class="btn btn-icon-sm" type="button" title="Rotate 90° left">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M2.5 2v6h6M2.66 15.57a10 10 0 1 0 .57-8.38" />
-                    </svg>
-                  </button>
-                  <button id="rotateRightBtn" class="btn btn-icon-sm" type="button" title="Rotate 90° right">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38" />
-                    </svg>
-                  </button>
-                  <select id="modeSelect" class="select-sm" title="Image clarity mode">
-                    <option value="auto">Mode: Auto</option>
-                    <option value="standard">Mode: Standard</option>
-                    <option value="enhance">Mode: Enhance Contrast</option>
-                    <option value="invert">Mode: Dark / Invert</option>
-                    <option value="binarize">Mode: Scan (B&amp;W)</option>
-                  </select>
-                </div>
-
-                <div class="toolbar-group">
-                  <div id="pageNav" class="page-nav hidden">
-                    <button id="prevPageBtn" class="btn btn-icon-sm" type="button" title="Previous frame/page">&lsaquo;</button>
-                    <span id="pageLabel">1 / 1</span>
-                    <button id="nextPageBtn" class="btn btn-icon-sm" type="button" title="Next frame/page">&rsaquo;</button>
-                  </div>
-
-                  <label class="toggle-pill" title="Click any highlighted text box on the image to copy that line">
-                    <input id="overlayToggle" type="checkbox" checked />
-                    <span>Text Boxes</span>
-                  </label>
-
-                  <div class="zoom-group">
-                    <button id="zoomOutBtn" class="btn btn-icon-sm" type="button" title="Zoom out">-</button>
-                    <button id="zoomFitBtn" class="btn btn-ghost btn-xs" type="button" title="Fit to view">Fit</button>
-                    <button id="zoomInBtn" class="btn btn-icon-sm" type="button" title="Zoom in">+</button>
-                  </div>
-                </div>
-              </div>
-
-              <div id="imageStage" class="image-stage">
-                <div id="imageLoading" class="image-loading hidden">
-                  <div class="spinner"></div>
-                  <span>Reading text from picture...</span>
-                </div>
-                <div id="canvasWrapper" class="canvas-wrapper">
-                  <img id="previewImg" alt="Uploaded picture preview" />
-                  <div id="bboxOverlay" class="bbox-overlay"></div>
-                </div>
-              </div>
-
-              <div class="pane-footer">
-                <span id="imageMeta" class="meta-text">—</span>
-                <span class="meta-tip">Click any highlighted box on the picture to copy that line.</span>
-              </div>
-            </div>
-
-            <!-- Right Pane: Extracted Text Studio -->
-            <div class="pane pane-text">
-              <div class="pane-toolbar pane-toolbar-wrap">
-                <div class="toolbar-group">
-                  <div class="segmented" role="tablist" aria-label="Text view">
-                    <button id="viewEditorBtn" class="seg-btn active" type="button">Full Text</button>
-                    <button id="viewLinesBtn" class="seg-btn" type="button">Line Cards</button>
-                  </div>
-                  <label class="toggle-pill" title="Toggle monospace font">
-                    <input id="monoToggle" type="checkbox" />
-                    <span>Mono</span>
-                  </label>
-                </div>
-
-                <div class="toolbar-group">
-                  <button id="downloadTxtBtn" class="btn btn-secondary btn-sm" type="button" title="Download as .txt file">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                      <polyline points="7 10 12 15 17 10" />
-                      <line x1="12" y1="15" x2="12" y2="3" />
-                    </svg>
-                    <span>.TXT</span>
-                  </button>
-                  <button id="copyAllBtn" class="btn btn-primary btn-sm" type="button" title="Copy all extracted text (Ctrl+Shift+C)">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <rect x="9" y="9" width="13" height="13" rx="2" />
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                    </svg>
-                    <span id="copyAllLabel">Copy All Text</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="cleanup-bar">
-                <div class="cleanup-buttons">
-                  <button id="fmtJoinBtn" class="chip-btn" type="button" title="Merge wrapped lines into paragraphs">Join Paragraph</button>
-                  <button id="fmtCleanSpacesBtn" class="chip-btn" type="button" title="Collapse extra spaces">Clean Spaces</button>
-                  <button id="fmtStripEmptyBtn" class="chip-btn" type="button" title="Remove blank lines">Remove Blank Lines</button>
-                  <button id="fmtResetBtn" class="chip-btn" type="button" title="Restore original extracted text">Reset</button>
-                </div>
-                <div class="search-box">
-                  <input id="searchInput" type="search" placeholder="Filter or find text..." />
-                </div>
-              </div>
-
-              <div id="textBody" class="text-body">
-                <div id="noTextBanner" class="no-text-banner hidden">
-                  <strong>No text was detected in this picture.</strong>
-                  <span>Try switching <b>Mode</b> to <em>Enhance Contrast</em>, <em>Dark / Invert</em>, or rotating the image.</span>
-                </div>
-
-                <textarea
-                  id="textEditor"
-                  class="text-editor"
-                  spellcheck="false"
-                  placeholder="Extracted text will appear here ready to copy..."
-                ></textarea>
-
-                <div id="linesContainer" class="lines-container hidden"></div>
-              </div>
-
-              <div class="pane-footer">
-                <span id="textStats" class="meta-text">0 lines &middot; 0 words &middot; 0 chars</span>
-                <span id="ocrTiming" class="meta-text"></span>
-              </div>
-            </div>
+          <div class="editing-tools">
+            <label class="search"><svg aria-hidden="true"><use href="#search"/></svg><input id="searchInput" type="search" placeholder="Find text" aria-label="Find text" title="Press Enter to select a match, then Ctrl+G for the next one"><small id="matches" aria-live="polite"></small></label>
+            <select id="cleanup" aria-label="Text cleanup">
+              <option value="">Clean up</option>
+              <option value="join">Join wrapped lines</option>
+              <option value="spaces">Clean spaces</option>
+              <option value="blank">Remove blank lines</option>
+              <option value="reset">Restore original</option>
+            </select>
+            <label><input type="checkbox" id="monoToggle">Mono</label>
           </div>
+          <div id="scanWarning" role="alert" hidden><span id="warningText"></span><button id="retryBtn" class="secondary">Retry</button></div>
+          <textarea id="textEditor" dir="auto" aria-label="Extracted text" spellcheck="false" placeholder="Your text will appear here"></textarea>
+          <div id="linesContainer" hidden></div>
+          <div class="bar stats"><span id="textStats"></span><span id="saveStatus" role="status"></span></div>
         </section>
-      </main>
+      </div>
+      <p id="imageMeta"></p>
+    </section>
+  </main>
+
+  <dialog id="historyDrawer" aria-labelledby="historyTitle">
+    <div class="bar"><h2 id="historyTitle">Scan history</h2><button class="icon quiet" data-close aria-label="Close history"><svg aria-hidden="true"><use href="#close"/></svg></button></div>
+    <p>Search scans saved from this browser.</p>
+    <label class="search"><svg aria-hidden="true"><use href="#search"/></svg><input id="historySearchInput" type="search" autofocus placeholder="Search by name or text" aria-label="Search scan history"></label>
+    <div id="historyList" aria-live="polite"></div>
+  </dialog>
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <div class="bar"><h2 id="settingsTitle">Display settings</h2><button class="icon quiet" data-close aria-label="Close settings"><svg aria-hidden="true"><use href="#close"/></svg></button></div>
+    <div class="bar">
+      <span>Text size</span>
+      <div class="segmented" role="group" aria-label="Text size">
+        <button data-scale="small">Small</button><button data-scale="normal">Default</button><button data-scale="large">Large</button>
+      </div>
     </div>
-  </div>
-
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
-
-  <script src="{% static 'app.js' %}"></script>
+    <label class="switch">High contrast<input id="contrastToggle" type="checkbox" role="switch"></label>
+  </dialog>
+  <dialog id="helpDialog" aria-labelledby="helpTitle">
+    <div class="bar"><h2 id="helpTitle">How it works</h2><button class="icon quiet" data-close aria-label="Close help"><svg aria-hidden="true"><use href="#close"/></svg></button></div>
+    <h3>Choose a clear picture</h3>
+    <p>Choose the language printed in your picture, then upload one or more files. You can also paste a screenshot or try a sample.</p>
+    <h3>Check the result</h3>
+    <p>Rotate sideways pictures or try Enhance for faint text. Check names and numbers before copying. You can edit the result, copy individual lines or download a text file.</p>
+    <h3>Where are my pictures saved?</h3>
+    <p>The server processes each image. With history on, it stores pictures and text for this browser. Clearing your cookies removes your access. Delete a saved scan in History to remove it from the server.</p>
+    <p>Turn off Save to history before adding a picture to skip storage. Samples are never saved.</p>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

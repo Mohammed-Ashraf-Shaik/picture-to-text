@@ -1,1251 +1,755 @@
 (() => {
   "use strict";
 
-  const state = {
-    items: [],
-    activeId: null,
-    history: [],
-    view: "editor", // "editor" | "lines"
-    zoom: 1, // 1 = fit
-    showOverlay: true,
-    mono: false,
-    language: "auto",
-    search: "",
-    dbConnected: true,
-  };
+  const byId = id => document.getElementById(id);
+  const all = selector => document.querySelectorAll(selector);
+  const editor = byId("textEditor");
+  const preview = byId("previewImg");
+  const drawer = byId("historyDrawer");
+  const language = byId("languageSelect");
+  const saveToggle = byId("saveToggle");
+  const uploadLimit = Number(document.querySelector("main").dataset.uploadMb);
+  const items = [];
+  let active = null;
+  let zoom = 1;
+  let showLines = false;
+  let scanQueue = Promise.resolve();
+  let toastTimer, copyTimer, historyTimer;
+  let historyRequest;
 
-  const els = {
-    globalDropOverlay: document.getElementById("globalDropOverlay"),
-    historyBackdrop: document.getElementById("historyBackdrop"),
-    historyDrawer: document.getElementById("historyDrawer"),
-    historyBtn: document.getElementById("historyBtn"),
-    historyCountBadge: document.getElementById("historyCountBadge"),
-    closeHistoryBtn: document.getElementById("closeHistoryBtn"),
-    historySearchInput: document.getElementById("historySearchInput"),
-    historyList: document.getElementById("historyList"),
+  function node(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text) el.textContent = text;
+    return el;
+  }
 
-    emptyState: document.getElementById("emptyState"),
-    workspace: document.getElementById("workspace"),
-    dropzone: document.getElementById("dropzone"),
-    fileInput: document.getElementById("fileInput"),
-    uploadBtn: document.getElementById("uploadBtn"),
-    emptyUploadBtn: document.getElementById("emptyUploadBtn"),
-    pasteBtn: document.getElementById("pasteBtn"),
-    emptyPasteBtn: document.getElementById("emptyPasteBtn"),
-    themeBtn: document.getElementById("themeBtn"),
-    themeIconSun: document.getElementById("themeIconSun"),
-    themeIconMoon: document.getElementById("themeIconMoon"),
-    statusBadge: document.getElementById("statusBadge"),
-    languageSelect: document.getElementById("languageSelect"),
+  function iconButton(icon, label, action) {
+    const button = node("button", "icon quiet");
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const use = document.createElementNS(svg.namespaceURI, "use");
+    use.setAttribute("href", "#" + icon);
+    svg.setAttribute("aria-hidden", "true");
+    svg.append(use);
+    button.append(svg);
+    button.addEventListener("click", action);
+    return button;
+  }
 
-    queueList: document.getElementById("queueList"),
-    copyAllQueueBtn: document.getElementById("copyAllQueueBtn"),
-    clearQueueBtn: document.getElementById("clearQueueBtn"),
-
-    rotateLeftBtn: document.getElementById("rotateLeftBtn"),
-    rotateRightBtn: document.getElementById("rotateRightBtn"),
-    modeSelect: document.getElementById("modeSelect"),
-    pageNav: document.getElementById("pageNav"),
-    prevPageBtn: document.getElementById("prevPageBtn"),
-    nextPageBtn: document.getElementById("nextPageBtn"),
-    pageLabel: document.getElementById("pageLabel"),
-    overlayToggle: document.getElementById("overlayToggle"),
-    zoomOutBtn: document.getElementById("zoomOutBtn"),
-    zoomFitBtn: document.getElementById("zoomFitBtn"),
-    zoomInBtn: document.getElementById("zoomInBtn"),
-
-    imageStage: document.getElementById("imageStage"),
-    imageLoading: document.getElementById("imageLoading"),
-    canvasWrapper: document.getElementById("canvasWrapper"),
-    previewImg: document.getElementById("previewImg"),
-    bboxOverlay: document.getElementById("bboxOverlay"),
-    imageMeta: document.getElementById("imageMeta"),
-
-    viewEditorBtn: document.getElementById("viewEditorBtn"),
-    viewLinesBtn: document.getElementById("viewLinesBtn"),
-    monoToggle: document.getElementById("monoToggle"),
-    downloadTxtBtn: document.getElementById("downloadTxtBtn"),
-    copyAllBtn: document.getElementById("copyAllBtn"),
-    copyAllLabel: document.getElementById("copyAllLabel"),
-
-    fmtJoinBtn: document.getElementById("fmtJoinBtn"),
-    fmtCleanSpacesBtn: document.getElementById("fmtCleanSpacesBtn"),
-    fmtStripEmptyBtn: document.getElementById("fmtStripEmptyBtn"),
-    fmtResetBtn: document.getElementById("fmtResetBtn"),
-    searchInput: document.getElementById("searchInput"),
-
-    noTextBanner: document.getElementById("noTextBanner"),
-    textEditor: document.getElementById("textEditor"),
-    linesContainer: document.getElementById("linesContainer"),
-    textStats: document.getElementById("textStats"),
-    ocrTiming: document.getElementById("ocrTiming"),
-    toast: document.getElementById("toast"),
-  };
-
-  let toastTimer = null;
-  let dragDepth = 0;
-  let saveTimer = null;
-  let historySearchTimer = null;
-
-  function showToast(msg) {
-    els.toast.textContent = msg;
-    els.toast.classList.add("show");
+  function toast(message) {
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      els.toast.classList.remove("show");
-    }, 2200);
+    const el = byId("toast");
+    (document.querySelector("dialog[open]") || document.body).append(el);
+    el.textContent = message;
+    el.classList.add("show");
+    toastTimer = setTimeout(() => el.classList.remove("show"), 3500);
   }
 
-  async function copyText(text, label = "Copied to clipboard!") {
-    if (!text) {
-      showToast("Nothing to copy yet.");
-      return false;
-    }
+  function preference(key, value) {
     try {
-      await navigator.clipboard.writeText(text);
+      if (value !== undefined) localStorage.setItem("pictext_" + key, value);
+      return localStorage.getItem("pictext_" + key);
     } catch {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-    }
-    showToast(label);
-    return true;
-  }
-
-  function applyTheme(theme) {
-    document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("pictext_theme", theme);
-    const isDark = theme === "dark";
-    els.themeIconSun.classList.toggle("hidden", !isDark);
-    els.themeIconMoon.classList.toggle("hidden", isDark);
-  }
-
-  function initTheme() {
-    const saved = localStorage.getItem("pictext_theme");
-    if (saved === "dark" || saved === "light") {
-      applyTheme(saved);
-    } else {
-      applyTheme("light");
+      return null; // Storage can be disabled by the browser.
     }
   }
 
-  function updateStatusBadge() {
-    const busyCount = state.items.filter((it) => it.isProcessing).length;
-    els.statusBadge.classList.remove("busy", "warn");
-    if (busyCount > 0) {
-      els.statusBadge.textContent = busyCount > 1 ? `Reading (${busyCount})...` : "Reading text...";
-      els.statusBadge.classList.add("busy");
-    } else {
-      els.statusBadge.textContent = "Ready";
-    }
+  function setTheme(dark) {
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    byId("themeIcon").setAttribute("href", dark ? "#sun" : "#moon");
+    byId("themeBtn").setAttribute("aria-pressed", dark);
   }
 
-  async function loadHealth() {
+  function setSize(size) {
+    document.documentElement.dataset.fontScale = size;
+    all("[data-scale]").forEach(btn => btn.setAttribute("aria-pressed", btn.dataset.scale === size));
+  }
+
+  const theme = preference("theme");
+  setTheme(theme ? theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+  setSize(preference("font_scale") || "normal");
+  byId("contrastToggle").checked = preference("outdoor_contrast") === "1";
+  document.documentElement.classList.toggle("contrast", byId("contrastToggle").checked);
+  byId("themeBtn").onclick = () => {
+    setTheme(document.documentElement.dataset.theme !== "dark");
+    preference("theme", document.documentElement.dataset.theme);
+  };
+  all("[data-scale]").forEach(btn => btn.onclick = () => {
+    setSize(btn.dataset.scale);
+    preference("font_scale", btn.dataset.scale);
+  });
+  byId("contrastToggle").onchange = event => {
+    const enabled = event.target.checked;
+    document.documentElement.classList.toggle("contrast", enabled);
+    preference("outdoor_contrast", enabled ? "1" : "0");
+  };
+  byId("helpBtn").onclick = () => byId("helpDialog").showModal();
+  byId("settingsBtn").onclick = () => byId("settingsDialog").showModal();
+  all("[data-close]").forEach(button => button.onclick = () => button.closest("dialog").close());
+  all("dialog").forEach(dialog => dialog.onclick = event => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  });
+
+  async function loadOptions() {
     try {
-      const res = await fetch("/api/health");
-      const data = await res.json();
-      state.dbConnected = Boolean(data.db_connected);
-      if (Array.isArray(data.languages)) {
-        els.languageSelect.innerHTML = '<option value="auto">Auto</option>';
-        for (const lang of data.languages) {
-          const opt = document.createElement("option");
-          opt.value = lang.tag;
-          opt.textContent = lang.name || lang.tag;
-          els.languageSelect.appendChild(opt);
+      const health = await PicTextOCR.request("/api/health");
+      const browserOCR = health.ocr_backend === "tesseract.js";
+      for (const select of [language, byId("scanLanguage")]) {
+        select.replaceChildren();
+        if (!browserOCR) select.add(new Option("System default", "auto"));
+        for (const lang of health.languages) select.add(new Option(lang.name, lang.tag));
+      }
+      language.value = preference("language") || language.options[0].value;
+      if (!language.value) language.selectedIndex = 0;
+      if (!health.db_connected) {
+        byId("serviceNotice").textContent = "History is unavailable. You can still scan, copy and download text.";
+        saveToggle.checked = false;
+        saveToggle.disabled = true;
+        byId("serviceNotice").hidden = false;
+      }
+      if (active) render();
+    } catch {
+      byId("serviceNotice").textContent = "Could not connect to the scanner. Check your connection and try again.";
+      byId("serviceNotice").hidden = false;
+    }
+  }
+  saveToggle.checked = preference("save") !== "0";
+  saveToggle.onchange = () => preference("save", saveToggle.checked ? "1" : "0");
+  language.onchange = () => preference("language", language.value);
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelector("kbd").textContent = "⌘ V";
+  loadOptions();
+
+  // Maintain independent write queues so a delayed edit cannot overwrite a later
+  // one, cancel a save for another image, or race a rescan.
+  function setSaveStatus(item) {
+    if (item !== active) return;
+    byId("saveStatus").textContent = item.busy ? item.progress :
+      item.saveError ? "Not saved" : item.dirty ? "Saving…" :
+      item.dbId ? "Saved" : item.result ? "Not in history" : "";
+  }
+
+  async function flushEdits(item) {
+    clearTimeout(item.saveTimer);
+    if (item.writing) return item.writing;
+    if (!item.dbId || !item.dirty || item.saveError) return;
+    item.writing = (async () => {
+      while (item.dirty && !item.removed) {
+        const text = item.edited;
+        try {
+          await PicTextOCR.request(`/api/history/${item.dbId}?compact=1`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ edited_text: text }),
+            keepalive: text.length < 15000,
+          });
+          item.dirty = item.edited !== text;
+        } catch {
+          item.saveError = "Changes could not be saved. Retry or download a copy.";
+          break;
         }
       }
-      updateStatusBadge();
-    } catch {
-      state.dbConnected = false;
-      updateStatusBadge();
+    })();
+    await item.writing;
+    item.writing = null;
+    if (item.saveError) renderQueue();
+    if (item === active) {
+      setSaveStatus(item);
+      showWarning(item);
     }
   }
 
-  async function fetchHistory(query = "") {
-    if (!state.dbConnected) return;
-    try {
-      const url = query ? `/api/history?q=${encodeURIComponent(query)}` : "/api/history";
-      const res = await fetch(url);
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.ok && Array.isArray(data.items)) {
-        state.history = data.items;
-        if (!query) {
-          els.historyCountBadge.textContent = String(data.items.length);
-        }
-        renderHistoryList();
+  function edit(text) {
+    if (!active || active.busy || !active.result) return;
+    active.edited = text;
+    if (active.dbId && !active.resultUnsaved) {
+      const item = active;
+      item.dirty = true;
+      item.saveError = "";
+      clearTimeout(item.saveTimer);
+      item.saveTimer = setTimeout(() => flushEdits(item), 400);
+    }
+    showWarning(active);
+    updateStats();
+    findMatches();
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) items.forEach(flushEdits);
+  });
+  window.addEventListener("beforeunload", event => {
+    if (items.some(item => item.dirty || item.resultUnsaved ||
+        (!item.dbId && item.edited !== item.result?.text && item.edited))) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  });
+
+  function selectItem(item) {
+    if (active && active !== item) flushEdits(active);
+    active = item;
+    zoom = 1;
+    showLines = false;
+    byId("searchInput").value = "";
+    editor.scrollTop = 0;
+    resetCopyLabel();
+    render();
+    byId("queueList").querySelector(".active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  function dispose(item) {
+    item.removed = true;
+    clearTimeout(item.saveTimer);
+    item.controller?.abort();
+    if (item.url) URL.revokeObjectURL(item.url);
+  }
+
+  async function closeItems(closing) {
+    const index = items.indexOf(active);
+    await Promise.all(closing.map(flushEdits));
+    if (closing.some(item => item.dirty || item.resultUnsaved ||
+        (!item.dbId && item.edited && item.edited !== item.result?.text)) &&
+        !confirm("Close without saving your changes? Download a copy first if you need it.")) return;
+    for (const item of closing) {
+      if (!items.includes(item)) continue;
+      dispose(item);
+      items.splice(items.indexOf(item), 1);
+    }
+    if (!items.length) PicTextOCR.release();
+    if (closing.includes(active)) selectItem(items[Math.min(index, items.length - 1)] || null);
+    else render();
+  }
+
+  function queueScan(item, changes = {}) {
+    if (item.busy || item.removed) return;
+    const options = {
+      mode: item.mode, rotate: item.rotate, language: item.language, page: item.page, ...changes,
+    };
+    item.pendingOptions = options;
+    item.busy = true;
+    item.error = "";
+    item.progress = "Waiting…";
+    item.controller = new AbortController();
+    const signal = item.controller.signal;
+    const progress = message => {
+      item.progress = message;
+      if (item === active) {
+        byId("progress").textContent = message;
+        setSaveStatus(item);
       }
-    } catch {
-      // ignore transient network errors
-    }
+    };
+
+    scanQueue = scanQueue.then(async () => {
+      if (item.removed) return;
+      try {
+        await flushEdits(item);
+        if (item.dirty || item.removed) return;
+        const data = await PicTextOCR.scan(item, options, progress, signal);
+        if (item.removed) return;
+        item.result = data;
+        item.dbId = data.id || item.dbId;
+        item.resultUnsaved = item.save && data.saved === false;
+        item.edited = data.edited_text ?? data.text ?? "";
+        item.mode = data.mode;
+        item.page = data.page;
+        item.rotate = data.rotate;
+        item.language = options.language;
+        if (item.url) URL.revokeObjectURL(item.url);
+        item.url = "";
+        if (item.dbId && !item.resultUnsaved) item.file = null;
+        if (item === active) zoom = 1;
+        if (drawer.open) loadHistory();
+      } catch (error) {
+        if (!signal.aborted) item.error = error.message || "Scan failed. Please retry.";
+      } finally {
+        item.busy = false;
+        if (!item.removed) render();
+      }
+    });
   }
 
-  function openHistoryDrawer() {
-    els.historyBackdrop.classList.remove("hidden");
-    els.historyDrawer.classList.remove("hidden");
-    fetchHistory(els.historySearchInput.value.trim());
-    els.historySearchInput.focus();
-  }
-
-  function closeHistoryDrawer() {
-    els.historyBackdrop.classList.add("hidden");
-    els.historyDrawer.classList.add("hidden");
-  }
-
-  function renderHistoryList() {
-    els.historyList.innerHTML = "";
-    if (!state.dbConnected || !state.history.length) {
-      const msg = document.createElement("div");
-      msg.className = "history-empty";
-      msg.textContent = els.historySearchInput.value.trim()
-        ? "No saved pictures match your search."
-        : "No saved pictures yet. Upload or paste a picture to save it here.";
-      els.historyList.appendChild(msg);
-      return;
-    }
-
-    for (const h of state.history) {
-      const card = document.createElement("div");
-      card.className = "history-card";
-
-      const thumb = document.createElement("img");
-      thumb.className = "history-thumb";
-      thumb.src = h.preview_url || "";
-      thumb.alt = "";
-
-      const body = document.createElement("div");
-      body.className = "history-body";
-
-      const top = document.createElement("div");
-      top.className = "history-top";
-
-      const title = document.createElement("span");
-      title.className = "history-title";
-      title.textContent = h.filename;
-
-      const meta = document.createElement("span");
-      meta.className = "history-meta";
-      meta.textContent = `${h.format} · ${h.line_count} lines`;
-
-      top.append(title, meta);
-
-      const snippet = document.createElement("div");
-      snippet.className = "history-snippet";
-      snippet.textContent = (h.edited_text || "").trim() || "(No text detected)";
-
-      const actions = document.createElement("div");
-      actions.className = "history-actions";
-
-      const copyBtn = document.createElement("button");
-      copyBtn.type = "button";
-      copyBtn.className = "btn btn-secondary btn-xs";
-      copyBtn.textContent = "Copy Text";
-      copyBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        copyText(h.edited_text, `Copied text from ${h.filename}`);
-      });
-
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "btn btn-ghost btn-xs";
-      delBtn.textContent = "Delete";
-      delBtn.addEventListener("click", async (e) => {
-        e.stopPropagation();
-        await deleteHistoryItem(h.id);
-      });
-
-      actions.append(copyBtn, delBtn);
-      body.append(top, snippet, actions);
-      card.append(thumb, body);
-
-      card.addEventListener("click", async () => {
-        await openHistoryItem(h.id);
-        closeHistoryDrawer();
-      });
-
-      els.historyList.appendChild(card);
-    }
-  }
-
-  async function openHistoryItem(docId) {
-    const existing = state.items.find((it) => it.dbId === docId);
-    if (existing) {
-      state.activeId = existing.id;
-      state.zoom = 1;
+  function rescan(changes) {
+    if (!active || active.busy) return;
+    if (active.result && active.edited !== active.result.text &&
+        !confirm("Scanning again replaces your edits with newly extracted text. Continue?")) {
       render();
       return;
     }
+    queueScan(active, changes);
+    render();
+  }
 
-    try {
-      const res = await fetch(`/api/history/${docId}`);
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || "Could not load saved picture");
+  function addFiles(fileList, sample = false) {
+    const batch = [];
+    const skipped = [];
+    for (const file of fileList) {
+      if (!file.size || file.size > uploadLimit * 1024 * 1024) {
+        skipped.push(`Choose a nonempty picture up to ${uploadLimit} MB.`);
+        continue;
+      }
+      if (!file.type.startsWith("image/") && !/\.(avif|heic|heif|webp|tiff?|png|jpe?g|bmp|gif|ico|tga|ppm|svg)$/i.test(file.name)) {
+        skipped.push("Choose an image file, such as a JPG, PNG or HEIC.");
+        continue;
       }
       const item = {
-        id: `db-${data.id}`,
-        dbId: data.id,
-        filename: data.filename,
-        originalBase64: data.preview_url || "",
-        mode: data.mode || "auto",
-        rotate: data.rotate || 0,
-        page: data.page || 0,
-        pageCount: data.page_count || 1,
-        result: data,
-        editedText: data.edited_text ?? data.text ?? "",
-        isProcessing: false,
-        error: null,
+        file, name: file.name || "image.png", url: URL.createObjectURL(file),
+        dbId: null, save: !sample && saveToggle.checked, result: null, edited: "",
+        language: sample && language.querySelector('[value="eng"]') ? "eng" : language.value,
+        page: 0, rotate: 0, mode: "auto",
       };
-      state.items.unshift(item);
-      state.activeId = item.id;
-      state.zoom = 1;
-      render();
-    } catch (err) {
-      showToast(err.message || "Failed to load saved item");
+      items.push(item);
+      batch.push(item);
+      queueScan(item);
+    }
+    if (skipped.length) toast(skipped[0]);
+    if (batch.length) {
+      selectItem(batch[0]);
+      window.scrollTo(0, 0);
     }
   }
 
-  async function deleteHistoryItem(docId) {
-    try {
-      const res = await fetch(`/api/history/${docId}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Failed to delete");
-      state.history = state.history.filter((x) => x.id !== docId);
-      const localIdx = state.items.findIndex((it) => it.dbId === docId);
-      if (localIdx !== -1) {
-        const removed = state.items[localIdx];
-        state.items.splice(localIdx, 1);
-        if (state.activeId === removed.id) {
-          state.activeId = state.items[localIdx]?.id || state.items[localIdx - 1]?.id || null;
-        }
-      }
-      els.historyCountBadge.textContent = String(state.history.length);
-      renderHistoryList();
-      render();
-      showToast("Deleted from history");
-    } catch (err) {
-      showToast(err.message || "Delete failed");
-    }
-  }
-
-  function scheduleSaveEditedText(item) {
-    if (!item || !item.dbId || !state.dbConnected) return;
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(async () => {
-      try {
-        await fetch(`/api/history/${item.dbId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ edited_text: item.editedText }),
-        });
-        fetchHistory(els.historySearchInput.value.trim());
-      } catch {
-        // silent background save failure
-      }
-    }, 450);
-  }
-
-  function getActiveItem() {
-    return state.items.find((it) => it.id === state.activeId) || null;
-  }
-
-  function fileToDataUrl(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error(`Could not read ${file.name}`));
-      reader.readAsDataURL(file);
-    });
-  }
-
-  async function rasterizeSvgIfNeeded(file, dataUrl) {
-    const isSvg =
-      file.type === "image/svg+xml" ||
-      (file.name && file.name.toLowerCase().endsWith(".svg"));
-    if (!isSvg) return dataUrl;
-
-    return new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => {
-        const w = Math.max(img.naturalWidth || 800, 800);
-        const h = Math.max(img.naturalHeight || 600, 600);
-        const scale = Math.min(2, 2200 / Math.max(w, h));
-        const cw = Math.round(w * scale);
-        const ch = Math.round(h * scale);
-        const canvas = document.createElement("canvas");
-        canvas.width = cw;
-        canvas.height = ch;
-        const ctx = canvas.getContext("2d");
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, cw, ch);
-        ctx.drawImage(img, 0, 0, cw, ch);
-        resolve(canvas.toDataURL("image/png"));
-      };
-      img.onerror = () => reject(new Error("Could not render SVG image"));
-      img.src = dataUrl;
-    });
-  }
-
-  let tesseractPromise = null;
-
-  function loadTesseract() {
-    if (window.Tesseract) return Promise.resolve(window.Tesseract);
-    if (tesseractPromise) return tesseractPromise;
-    tesseractPromise = new Promise((resolve, reject) => {
-      const s = document.createElement("script");
-      s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
-      s.async = true;
-      s.onload = () => resolve(window.Tesseract);
-      s.onerror = () => reject(new Error("Failed to load Tesseract.js OCR library"));
-      document.head.appendChild(s);
-    });
-    return tesseractPromise;
-  }
-
-  function mapTesseractLang(lang) {
-    if (!lang || lang === "auto") return "eng";
-    if (lang.startsWith("en")) return "eng";
-    return lang;
-  }
-
-  async function runClientTesseractOcr(prepData, existingDocId) {
-    const t0 = performance.now();
-    const Tesseract = await loadTesseract();
-    const langCode = mapTesseractLang(prepData.language);
-    const result = await Tesseract.recognize(prepData.ocr_data_url, langCode);
-
-    const sx = prepData.scale_x || 1;
-    const sy = prepData.scale_y || 1;
-    const rawLines = (result && result.data && result.data.lines) || [];
-    const lines = rawLines
-      .map((l) => {
-        const txt = (l.text || "").trim();
-        const b = l.bbox || { x0: 0, y0: 0, x1: 0, y1: 0 };
-        const words = (l.words || []).map((w) => {
-          const wb = w.bbox || { x0: 0, y0: 0, x1: 0, y1: 0 };
-          return {
-            text: (w.text || "").trim(),
-            x: +(wb.x0 / sx).toFixed(2),
-            y: +(wb.y0 / sy).toFixed(2),
-            w: +((wb.x1 - wb.x0) / sx).toFixed(2),
-            h: +((wb.y1 - wb.y0) / sy).toFixed(2),
-          };
-        });
-        return {
-          text: txt,
-          bbox: {
-            x: +(b.x0 / sx).toFixed(2),
-            y: +(b.y0 / sy).toFixed(2),
-            w: +((b.x1 - b.x0) / sx).toFixed(2),
-            h: +((b.y1 - b.y0) / sy).toFixed(2),
-          },
-          words,
-        };
-      })
-      .filter((l) => l.text.length > 0);
-
-    const text = lines.map((l) => l.text).join("\n") || ((result && result.data && result.data.text) || "").trim();
-    const durationMs = +(performance.now() - t0).toFixed(1);
-
-    const payload = {
-      doc_id: existingDocId || prepData.id || null,
-      filename: prepData.filename,
-      format: prepData.format,
-      width: prepData.width,
-      height: prepData.height,
-      page: prepData.page,
-      page_count: prepData.page_count,
-      mode: prepData.mode,
-      rotate: prepData.rotate,
-      language: langCode,
-      text_angle: 0,
-      duration_ms: durationMs,
-      text,
-      lines,
-      preview_data_url: prepData.preview_data_url,
+  for (const id of ["fileInput", "cameraInput"]) {
+    byId(id).onchange = event => {
+      addFiles(event.target.files);
+      event.target.value = "";
     };
-
+  }
+  all("[data-browse]").forEach(button => button.onclick = () => byId("fileInput").click());
+  all("[data-camera]").forEach(button => button.onclick = () => byId("cameraInput").click());
+  byId("dropzone").onclick = event => {
+    if (!event.target.closest("button")) byId("fileInput").click();
+  };
+  all("[data-sample]").forEach(button => button.onclick = async () => {
     try {
-      const saveRes = await fetch("/api/ocr/save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (saveRes.ok) {
-        const saved = await saveRes.json();
-        if (saved && saved.ok && saved.id) {
-          return saved;
-        }
-      }
+      button.disabled = true;
+      const response = await fetch(button.querySelector("img").src);
+      if (!response.ok) throw new Error();
+      const file = new File([await response.blob()], button.dataset.sample + ".svg", { type: "image/svg+xml" });
+      addFiles([file], true);
     } catch {
-      // still return extracted text even if DB persistence is unavailable
-    }
-
-    return {
-      ok: true,
-      saved: false,
-      filename: prepData.filename,
-      format: prepData.format,
-      width: prepData.width,
-      height: prepData.height,
-      page: prepData.page,
-      page_count: prepData.page_count,
-      mode: prepData.mode,
-      rotate: prepData.rotate,
-      language: langCode,
-      text_angle: 0,
-      duration_ms: durationMs,
-      text,
-      edited_text: text,
-      lines,
-      preview_data_url: prepData.preview_data_url,
-    };
-  }
-
-  async function runOcrForItem(item) {
-    item.isProcessing = true;
-    item.error = null;
-    updateStatusBadge();
-    render();
-
-    try {
-      let res;
-      if (item.dbId) {
-        res = await fetch(`/api/history/${item.dbId}/rescan`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            mode: item.mode,
-            rotate: item.rotate,
-            language: state.language,
-            page: item.page,
-          }),
-        });
-      } else {
-        res = await fetch("/api/ocr", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            image_base64: item.originalBase64,
-            filename: item.filename,
-            mode: item.mode,
-            rotate: item.rotate,
-            language: state.language,
-            page: item.page,
-          }),
-        });
-      }
-
-      let data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || "Failed to extract text");
-      }
-      if (data.needs_client_ocr) {
-        data = await runClientTesseractOcr(data, item.dbId);
-      }
-      item.dbId = data.id || item.dbId;
-      item.result = data;
-      item.editedText = data.edited_text ?? data.text ?? "";
-      item.pageCount = data.page_count || 1;
-      item.page = data.page || 0;
-      fetchHistory(els.historySearchInput.value.trim());
-    } catch (err) {
-      item.error = err.message || "OCR error";
-      showToast(item.error);
+      toast("Sample could not be opened. Check your connection.");
     } finally {
-      item.isProcessing = false;
-      updateStatusBadge();
-      render();
+      button.disabled = false;
     }
-  }
+  });
 
-  async function addFiles(fileList) {
-    const files = Array.from(fileList || []).filter((f) => f && f.size > 0);
-    if (!files.length) return;
-
-    const newItems = [];
-    for (const file of files) {
-      try {
-        let dataUrl = await fileToDataUrl(file);
-        dataUrl = await rasterizeSvgIfNeeded(file, dataUrl);
-        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        const item = {
-          id,
-          dbId: null,
-          filename: file.name || `pasted-image-${state.items.length + 1}.png`,
-          originalBase64: dataUrl,
-          mode: "auto",
-          rotate: 0,
-          page: 0,
-          pageCount: 1,
-          result: null,
-          editedText: "",
-          isProcessing: true,
-          error: null,
-        };
-        state.items.push(item);
-        newItems.push(item);
-      } catch (err) {
-        showToast(err.message || "Unsupported file");
-      }
-    }
-
-    if (newItems.length > 0) {
-      state.activeId = newItems[0].id;
-      state.zoom = 1;
-      render();
-      for (const item of newItems) {
-        await runOcrForItem(item);
-      }
-    }
-  }
-
-  async function pasteFromClipboardButton() {
-    if (!navigator.clipboard || !navigator.clipboard.read) {
-      showToast("Press Ctrl + V anywhere to paste a copied picture.");
-      return;
-    }
+  all("[data-paste]").forEach(button => button.onclick = async () => {
     try {
-      const clipItems = await navigator.clipboard.read();
-      const imageFiles = [];
-      for (const ci of clipItems) {
-        const imgType = ci.types.find((t) => t.startsWith("image/"));
-        if (imgType) {
-          const blob = await ci.getType(imgType);
-          const ext = imgType.split("/")[1] || "png";
-          imageFiles.push(new File([blob], `clipboard-${Date.now()}.${ext}`, { type: imgType }));
-        }
+      const files = [];
+      for (const entry of await navigator.clipboard.read()) {
+        const type = entry.types.find(type => type.startsWith("image/"));
+        if (type) files.push(new File([await entry.getType(type)], "clipboard." + type.split("/")[1], { type }));
       }
-      if (imageFiles.length) {
-        await addFiles(imageFiles);
-      } else {
-        showToast("No image found in clipboard. Take a screenshot or copy an image first.");
-      }
+      if (files.length) addFiles(files);
+      else toast("Copy a picture to the clipboard first.");
     } catch {
-      showToast("Press Ctrl + V anywhere to paste a copied picture.");
-    }
-  }
-
-  function applyZoom() {
-    const img = els.previewImg;
-    if (!img || !img.naturalWidth) return;
-
-    if (state.zoom === 1) {
-      els.canvasWrapper.classList.remove("zoomed");
-      img.style.width = "";
-      img.style.maxHeight = "calc(100vh - 285px)";
-    } else {
-      els.canvasWrapper.classList.add("zoomed");
-      img.style.maxHeight = "none";
-      const stageW = Math.max(300, els.imageStage.clientWidth - 40);
-      const baseW = Math.min(img.naturalWidth, stageW);
-      img.style.width = `${Math.round(baseW * state.zoom)}px`;
-    }
-  }
-
-  function getPreviewSrc(item) {
-    if (!item) return "";
-    if (item.result && item.result.preview_url) return item.result.preview_url;
-    if (item.result && item.result.preview_data_url) return item.result.preview_data_url;
-    return item.originalBase64 || "";
-  }
-
-  function renderQueue() {
-    els.queueList.innerHTML = "";
-    for (const item of state.items) {
-      const el = document.createElement("div");
-      el.className = `queue-item${item.id === state.activeId ? " active" : ""}`;
-      el.title = item.filename;
-
-      const thumb = document.createElement("img");
-      thumb.className = "queue-thumb";
-      thumb.src = getPreviewSrc(item);
-      thumb.alt = "";
-
-      const info = document.createElement("div");
-      info.className = "queue-info";
-
-      const name = document.createElement("span");
-      name.className = "queue-name";
-      name.textContent = item.filename;
-
-      const sub = document.createElement("span");
-      sub.className = "queue-sub";
-      if (item.isProcessing) {
-        sub.textContent = "Scanning...";
-      } else if (item.error) {
-        sub.textContent = "Error";
-      } else if (item.result) {
-        const count = (item.result.lines || []).length;
-        sub.textContent = `${count} line${count === 1 ? "" : "s"}`;
-      } else {
-        sub.textContent = "Pending";
-      }
-
-      info.append(name, sub);
-
-      const rm = document.createElement("button");
-      rm.type = "button";
-      rm.className = "queue-remove";
-      rm.title = "Close from strip";
-      rm.textContent = "×";
-      rm.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const idx = state.items.findIndex((x) => x.id === item.id);
-        state.items.splice(idx, 1);
-        if (state.activeId === item.id) {
-          state.activeId = state.items[idx]?.id || state.items[idx - 1]?.id || null;
-        }
-        render();
-      });
-
-      el.append(thumb, info, rm);
-      el.addEventListener("click", () => {
-        state.activeId = item.id;
-        state.zoom = 1;
-        render();
-      });
-      els.queueList.appendChild(el);
-    }
-
-    els.copyAllQueueBtn.classList.toggle("hidden", state.items.length < 2);
-  }
-
-  function renderOverlay(item) {
-    els.bboxOverlay.innerHTML = "";
-    const res = item && item.result;
-    if (!res || !state.showOverlay || !res.width || !res.height) {
-      els.bboxOverlay.classList.remove("active");
-      return;
-    }
-    els.bboxOverlay.classList.add("active");
-
-    const lines = res.lines || [];
-    lines.forEach((line, idx) => {
-      const b = line.bbox;
-      if (!b || b.w <= 0 || b.h <= 0) return;
-
-      const box = document.createElement("div");
-      box.className = "ocr-box";
-      box.dataset.lineIdx = String(idx);
-      box.style.left = `${(b.x / res.width) * 100}%`;
-      box.style.top = `${(b.y / res.height) * 100}%`;
-      box.style.width = `${(b.w / res.width) * 100}%`;
-      box.style.height = `${(b.h / res.height) * 100}%`;
-      box.title = `Click to copy: ${line.text}`;
-
-      box.addEventListener("mouseenter", () => highlightLine(idx, true));
-      box.addEventListener("mouseleave", () => highlightLine(idx, false));
-      box.addEventListener("click", (e) => {
-        e.stopPropagation();
-        copyText(line.text, `Copied line: "${line.text.slice(0, 40)}${line.text.length > 40 ? "..." : ""}"`);
-      });
-
-      els.bboxOverlay.appendChild(box);
-    });
-  }
-
-  function highlightLine(idx, active) {
-    const box = els.bboxOverlay.querySelector(`.ocr-box[data-line-idx="${idx}"]`);
-    if (box) box.classList.toggle("highlighted", active);
-    const card = els.linesContainer.querySelector(`.line-card[data-line-idx="${idx}"]`);
-    if (card) card.classList.toggle("highlighted", active);
-  }
-
-  function renderLinesView(item) {
-    els.linesContainer.innerHTML = "";
-    const lines = (item && item.result && item.result.lines) || [];
-    const query = state.search.trim().toLowerCase();
-
-    let shown = 0;
-    lines.forEach((line, idx) => {
-      const txt = line.text || "";
-      if (query && !txt.toLowerCase().includes(query)) return;
-      shown += 1;
-
-      const card = document.createElement("div");
-      card.className = "line-card";
-      card.dataset.lineIdx = String(idx);
-
-      const left = document.createElement("div");
-      left.style.display = "flex";
-      left.style.alignItems = "flex-start";
-      left.style.gap = "8px";
-      left.style.minWidth = "0";
-
-      const num = document.createElement("span");
-      num.className = "line-card-num";
-      num.textContent = String(idx + 1);
-
-      const textEl = document.createElement("span");
-      textEl.className = `line-card-text${state.mono ? " mono" : ""}`;
-      textEl.textContent = txt;
-
-      left.append(num, textEl);
-
-      const copyBtn = document.createElement("button");
-      copyBtn.type = "button";
-      copyBtn.className = "btn btn-secondary btn-xs";
-      copyBtn.textContent = "Copy";
-      copyBtn.addEventListener("click", () => {
-        copyText(txt, "Line copied!");
-      });
-
-      card.addEventListener("mouseenter", () => highlightLine(idx, true));
-      card.addEventListener("mouseleave", () => highlightLine(idx, false));
-
-      card.append(left, copyBtn);
-      els.linesContainer.appendChild(card);
-    });
-
-    if (lines.length > 0 && shown === 0) {
-      const empty = document.createElement("div");
-      empty.className = "meta-text";
-      empty.style.padding = "12px";
-      empty.textContent = `No lines match "${state.search}".`;
-      els.linesContainer.appendChild(empty);
-    }
-  }
-
-  function updateStats(text, item) {
-    const clean = text || "";
-    const chars = clean.length;
-    const words = clean.trim() ? clean.trim().split(/\s+/).length : 0;
-    const lines = clean ? clean.split(/\r?\n/).length : 0;
-    els.textStats.textContent = `${lines} line${lines === 1 ? "" : "s"} · ${words} word${words === 1 ? "" : "s"} · ${chars} char${chars === 1 ? "" : "s"}`;
-
-    if (item && item.result) {
-      const savedTag = item.dbId ? " · Saved" : "";
-      els.ocrTiming.textContent = `${item.result.language} · ${item.result.duration_ms} ms${savedTag}`;
-    } else {
-      els.ocrTiming.textContent = "";
-    }
-  }
-
-  function render() {
-    const hasItems = state.items.length > 0;
-    els.emptyState.classList.toggle("hidden", hasItems);
-    els.workspace.classList.toggle("hidden", !hasItems);
-    if (!hasItems) return;
-
-    renderQueue();
-    const item = getActiveItem();
-    if (!item) return;
-
-    els.modeSelect.value = item.mode;
-    els.imageLoading.classList.toggle("hidden", !item.isProcessing);
-
-    const previewSrc = getPreviewSrc(item);
-    if (previewSrc && els.previewImg.getAttribute("src") !== previewSrc) {
-      els.previewImg.src = previewSrc;
-    }
-
-    if (item.result) {
-      const r = item.result;
-      els.imageMeta.textContent = `${r.format} · ${r.width} × ${r.height}px${item.rotate ? ` · Rotated ${item.rotate}°` : ""}`;
-      const multiPage = (r.page_count || 1) > 1;
-      els.pageNav.classList.toggle("hidden", !multiPage);
-      els.pageLabel.textContent = `${(r.page || 0) + 1} / ${r.page_count || 1}`;
-    } else {
-      els.imageMeta.textContent = item.filename;
-      els.pageNav.classList.add("hidden");
-    }
-
-    renderOverlay(item);
-    applyZoom();
-
-    const text = item.editedText || "";
-    if (els.textEditor.value !== text) {
-      els.textEditor.value = text;
-    }
-    els.textEditor.classList.toggle("mono", state.mono);
-
-    const noText = Boolean(item.result && !item.isProcessing && !text.trim());
-    els.noTextBanner.classList.toggle("hidden", !noText);
-
-    const isEditor = state.view === "editor";
-    els.viewEditorBtn.classList.toggle("active", isEditor);
-    els.viewLinesBtn.classList.toggle("active", !isEditor);
-    els.textEditor.classList.toggle("hidden", !isEditor);
-    els.linesContainer.classList.toggle("hidden", isEditor);
-
-    if (!isEditor) {
-      renderLinesView(item);
-    }
-    updateStats(text, item);
-  }
-
-  // Event wiring
-  els.uploadBtn.addEventListener("click", () => els.fileInput.click());
-  els.emptyUploadBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    els.fileInput.click();
-  });
-  els.emptyPasteBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    pasteFromClipboardButton();
-  });
-  els.pasteBtn.addEventListener("click", pasteFromClipboardButton);
-
-  els.historyBtn.addEventListener("click", openHistoryDrawer);
-  els.closeHistoryBtn.addEventListener("click", closeHistoryDrawer);
-  els.historyBackdrop.addEventListener("click", closeHistoryDrawer);
-  els.historySearchInput.addEventListener("input", () => {
-    clearTimeout(historySearchTimer);
-    historySearchTimer = setTimeout(() => {
-      fetchHistory(els.historySearchInput.value.trim());
-    }, 200);
-  });
-
-  els.dropzone.addEventListener("click", () => els.fileInput.click());
-  els.dropzone.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      els.fileInput.click();
+      toast("Clipboard access is unavailable. Use your device’s paste shortcut or choose a picture.");
     }
   });
-
-  els.fileInput.addEventListener("change", () => {
-    if (els.fileInput.files && els.fileInput.files.length) {
-      addFiles(els.fileInput.files);
-      els.fileInput.value = "";
-    }
-  });
-
-  window.addEventListener("dragenter", (e) => {
-    if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) {
-      e.preventDefault();
-      dragDepth += 1;
-      els.globalDropOverlay.classList.remove("hidden");
-      els.dropzone.classList.add("dragover");
-    }
-  });
-
-  window.addEventListener("dragover", (e) => {
-    if (e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files")) {
-      e.preventDefault();
-    }
-  });
-
-  window.addEventListener("dragleave", () => {
-    if (dragDepth > 0) dragDepth -= 1;
-    if (dragDepth === 0) {
-      els.globalDropOverlay.classList.add("hidden");
-      els.dropzone.classList.remove("dragover");
-    }
-  });
-
-  window.addEventListener("drop", (e) => {
-    e.preventDefault();
-    dragDepth = 0;
-    els.globalDropOverlay.classList.add("hidden");
-    els.dropzone.classList.remove("dragover");
-    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-      addFiles(e.dataTransfer.files);
-    }
-  });
-
-  window.addEventListener("paste", (e) => {
-    const items = e.clipboardData && e.clipboardData.items;
-    if (!items) return;
-    const files = [];
-    for (const ci of items) {
-      if (ci.type && ci.type.startsWith("image/")) {
-        const f = ci.getAsFile();
-        if (f) files.push(f);
-      }
-    }
-    if (files.length > 0) {
-      e.preventDefault();
+  window.addEventListener("paste", event => {
+    if (document.querySelector("dialog[open]")) return;
+    const files = [...event.clipboardData.files].filter(file => file.type.startsWith("image/"));
+    if (files.length) {
+      event.preventDefault();
       addFiles(files);
     }
   });
-
-  window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !els.historyDrawer.classList.contains("hidden")) {
-      closeHistoryDrawer();
-    }
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "c") {
-      const item = getActiveItem();
-      if (item) {
-        e.preventDefault();
-        triggerCopyAll();
-      }
-    }
+  let dragDepth = 0;
+  const overlay = byId("globalDropOverlay");
+  const isFileDrag = event => event.dataTransfer?.types.includes("Files");
+  window.addEventListener("dragenter", event => {
+    if (!isFileDrag(event) || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    dragDepth++;
+    overlay.hidden = false;
+  });
+  window.addEventListener("dragover", event => {
+    if (isFileDrag(event)) event.preventDefault();
+  });
+  window.addEventListener("dragleave", () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) overlay.hidden = true;
+  });
+  window.addEventListener("drop", event => {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    dragDepth = 0;
+    overlay.hidden = true;
+    if (!document.querySelector("dialog[open]")) addFiles(event.dataTransfer.files);
   });
 
-  els.themeBtn.addEventListener("click", () => {
-    const cur = document.documentElement.getAttribute("data-theme");
-    applyTheme(cur === "dark" ? "light" : "dark");
-  });
-
-  els.languageSelect.addEventListener("change", () => {
-    state.language = els.languageSelect.value;
-    const item = getActiveItem();
-    if (item) runOcrForItem(item);
-  });
-
-  els.modeSelect.addEventListener("change", () => {
-    const item = getActiveItem();
-    if (!item) return;
-    item.mode = els.modeSelect.value;
-    runOcrForItem(item);
-  });
-
-  els.rotateLeftBtn.addEventListener("click", () => {
-    const item = getActiveItem();
-    if (!item) return;
-    item.rotate = (item.rotate + 270) % 360;
-    runOcrForItem(item);
-  });
-
-  els.rotateRightBtn.addEventListener("click", () => {
-    const item = getActiveItem();
-    if (!item) return;
-    item.rotate = (item.rotate + 90) % 360;
-    runOcrForItem(item);
-  });
-
-  els.prevPageBtn.addEventListener("click", () => {
-    const item = getActiveItem();
-    if (!item || item.page <= 0) return;
-    item.page -= 1;
-    runOcrForItem(item);
-  });
-
-  els.nextPageBtn.addEventListener("click", () => {
-    const item = getActiveItem();
-    if (!item || item.page >= item.pageCount - 1) return;
-    item.page += 1;
-    runOcrForItem(item);
-  });
-
-  els.overlayToggle.addEventListener("change", () => {
-    state.showOverlay = els.overlayToggle.checked;
-    renderOverlay(getActiveItem());
-  });
-
-  els.zoomInBtn.addEventListener("click", () => {
-    state.zoom = Math.min(3.5, +(state.zoom + 0.25).toFixed(2));
-    applyZoom();
-  });
-
-  els.zoomOutBtn.addEventListener("click", () => {
-    state.zoom = Math.max(0.5, +(state.zoom - 0.25).toFixed(2));
-    applyZoom();
-  });
-
-  els.zoomFitBtn.addEventListener("click", () => {
-    state.zoom = 1;
-    applyZoom();
-  });
-
-  els.previewImg.addEventListener("load", applyZoom);
-
-  els.viewEditorBtn.addEventListener("click", () => {
-    state.view = "editor";
-    render();
-  });
-
-  els.viewLinesBtn.addEventListener("click", () => {
-    state.view = "lines";
-    render();
-  });
-
-  els.monoToggle.addEventListener("change", () => {
-    state.mono = els.monoToggle.checked;
-    render();
-  });
-
-  els.textEditor.addEventListener("input", () => {
-    const item = getActiveItem();
-    if (!item) return;
-    item.editedText = els.textEditor.value;
-    updateStats(item.editedText, item);
-    scheduleSaveEditedText(item);
-  });
-
-  async function triggerCopyAll() {
-    const item = getActiveItem();
-    if (!item) return;
-    const ok = await copyText(item.editedText, "All text copied — ready to paste anywhere!");
-    if (ok) {
-      els.copyAllBtn.classList.add("copied");
-      els.copyAllLabel.textContent = "Copied!";
-      setTimeout(() => {
-        els.copyAllBtn.classList.remove("copied");
-        els.copyAllLabel.textContent = "Copy All Text";
-      }, 1700);
-    }
+  function imageSource(item) {
+    return item.result?.preview_url || item.result?.preview_data_url || item.url;
   }
 
-  els.copyAllBtn.addEventListener("click", triggerCopyAll);
+  function renderQueue() {
+    const list = byId("queueList");
+    list.replaceChildren();
+    for (const item of items) {
+      const card = node("div", "queue-item" + (item === active ? " active" : ""));
+      const select = node("button");
+      select.title = item.name;
+      select.setAttribute("aria-pressed", item === active);
+      select.onclick = () => selectItem(item);
+      const thumb = node("img");
+      thumb.alt = "";
+      thumb.onerror = () => { thumb.onerror = null; thumb.src = document.querySelector(".brand img").src; };
+      thumb.src = imageSource(item);
+      const copy = node("span", "truncate", item.name);
+      const count = item.result?.lines?.length || 0;
+      copy.append(node("small", "", item.busy ? "Scanning…" : item.error ? "Scan failed" :
+        item.saveError || item.resultUnsaved ? "Not saved" : `${count} line${count === 1 ? "" : "s"}`));
+      select.append(thumb, copy);
+      card.append(select, iconButton("close", "Close " + item.name, () => closeItems([item])));
+      list.append(card);
+    }
+    byId("copyAllQueueBtn").hidden = items.length < 2;
+    byId("copyAllQueueBtn").disabled = items.some(item => item.busy) || !items.some(item => item.edited);
+  }
 
-  els.copyAllQueueBtn.addEventListener("click", () => {
-    const combined = state.items
-      .filter((it) => (it.editedText || "").trim())
-      .map((it) => `=== ${it.filename} ===\n${it.editedText.trim()}`)
-      .join("\n\n");
-    copyText(combined, `Copied text from ${state.items.length} pictures!`);
-  });
+  function setZoom(value) {
+    zoom = Math.min(4, Math.max(0.5, value));
+    const stage = byId("imageStage");
+    if (!preview.naturalWidth || !stage.clientWidth) return;
+    const fit = Math.min((stage.clientWidth - 40) / preview.naturalWidth,
+      (stage.clientHeight - 40) / preview.naturalHeight, 1);
+    byId("canvasWrapper").style.width = Math.max(1, preview.naturalWidth * fit * zoom) + "px";
+    byId("zoomOutBtn").disabled = zoom <= 0.5;
+    byId("zoomInBtn").disabled = zoom >= 4;
+  }
+  new ResizeObserver(() => setZoom(zoom)).observe(byId("imageStage"));
+  preview.onload = () => setZoom(zoom);
+  preview.onerror = () => { preview.hidden = true; };
+  byId("zoomOutBtn").onclick = () => setZoom(zoom - 0.25);
+  byId("zoomInBtn").onclick = () => setZoom(zoom + 0.25);
+  byId("zoomFitBtn").onclick = () => setZoom(1);
 
-  els.clearQueueBtn.addEventListener("click", () => {
-    state.items = [];
-    state.activeId = null;
-    state.zoom = 1;
-    render();
-  });
+  function linkLine(el, index) {
+    el.dataset.line = index;
+    const highlight = enabled => all(`[data-line="${index}"]`).forEach(line => line.classList.toggle("highlighted", enabled));
+    el.onmouseenter = () => highlight(true);
+    el.onmouseleave = () => highlight(false);
+  }
 
-  els.downloadTxtBtn.addEventListener("click", () => {
-    const item = getActiveItem();
-    if (!item || !item.editedText) {
-      showToast("No text to download.");
+  function renderBoxes() {
+    const container = byId("bboxOverlay");
+    container.replaceChildren();
+    const result = active?.result;
+    if (!byId("overlayToggle").checked || !result || active.busy) return;
+    result.lines.forEach(({ text, bbox }, i) => {
+      if (!bbox?.w || !bbox.h) return;
+      const box = node("button", "ocr-box");
+      box.title = "Copy " + text;
+      box.setAttribute("aria-label", box.title);
+      box.onclick = () => copyText(text);
+      linkLine(box, i);
+      box.style.left = 100 * bbox.x / result.width + "%";
+      box.style.top = 100 * bbox.y / result.height + "%";
+      box.style.width = 100 * bbox.w / result.width + "%";
+      box.style.height = 100 * bbox.h / result.height + "%";
+      container.append(box);
+    });
+  }
+
+  function renderLines(query) {
+    const container = byId("linesContainer");
+    container.replaceChildren();
+    const original = active.result?.lines?.length && active.edited === active.result.text;
+    const lines = original ? active.result.lines.map(line => line.text) : active.edited.split("\n");
+    lines.forEach((line, i) => {
+      if (!line.trim() || !line.toLowerCase().includes(query)) return;
+      const card = node("div", "line-card");
+      const span = node("span", "", line);
+      span.dir = "auto";
+      card.append(span, iconButton("copy", "Copy line " + (i + 1), () => copyText(line)));
+      if (original) linkLine(card, i);
+      container.append(card);
+    });
+    if (!container.childElementCount && query) container.textContent = "No lines match your search.";
+  }
+
+  function updateStats() {
+    if (!active) return;
+    const text = active.edited;
+    const words = text.match(/\S+/g)?.length || 0;
+    const lines = text ? text.split("\n").length : 0;
+    byId("textStats").textContent = `${lines} line${lines === 1 ? "" : "s"} · ${words} word${words === 1 ? "" : "s"} · ${[...text].length} characters`;
+    byId("copyAllBtn").disabled = byId("downloadTxtBtn").disabled = !text || active.busy;
+    byId("copyAllQueueBtn").disabled = items.some(item => item.busy) || !items.some(item => item.edited);
+    setSaveStatus(active);
+  }
+
+  function showWarning(item) {
+    const empty = item.result && !item.busy && !item.result.text && !item.edited;
+    const message = item.error || item.saveError ||
+      (item.resultUnsaved ? "History could not save this scan. Copy or download the text before leaving." : "") ||
+      (empty ? "No text found. Try Enhance, rotate the image or choose another language." : "");
+    byId("scanWarning").hidden = !message;
+    byId("warningText").textContent = message;
+    byId("retryBtn").hidden = !item.error && !item.saveError;
+  }
+
+  function render() {
+    byId("emptyState").hidden = Boolean(active);
+    byId("workspace").hidden = !active;
+    renderQueue();
+    if (!active) {
+      preview.removeAttribute("src");
+      editor.value = "";
+      byId("bboxOverlay").replaceChildren();
+      byId("linesContainer").replaceChildren();
       return;
     }
-    const base = item.filename.replace(/\.[^.]+$/, "") || "extracted-text";
-    const blob = new Blob([item.editedText], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${base}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  });
-
-  els.fmtJoinBtn.addEventListener("click", () => {
-    const item = getActiveItem();
-    if (!item) return;
-    item.editedText = (item.editedText || "")
-      .replace(/\r\n/g, "\n")
-      .replace(/([^\n])\n([^\n])/g, "$1 $2")
-      .replace(/[ \t]{2,}/g, " ")
-      .trim();
-    scheduleSaveEditedText(item);
-    render();
-  });
-
-  els.fmtCleanSpacesBtn.addEventListener("click", () => {
-    const item = getActiveItem();
-    if (!item) return;
-    item.editedText = (item.editedText || "")
-      .split(/\r?\n/)
-      .map((l) => l.replace(/[ \t]+/g, " ").trim())
-      .join("\n")
-      .trim();
-    scheduleSaveEditedText(item);
-    render();
-  });
-
-  els.fmtStripEmptyBtn.addEventListener("click", () => {
-    const item = getActiveItem();
-    if (!item) return;
-    item.editedText = (item.editedText || "")
-      .split(/\r?\n/)
-      .filter((l) => l.trim().length > 0)
-      .join("\n");
-    scheduleSaveEditedText(item);
-    render();
-  });
-
-  els.fmtResetBtn.addEventListener("click", () => {
-    const item = getActiveItem();
-    if (!item || !item.result) return;
-    item.editedText = item.result.text || "";
-    scheduleSaveEditedText(item);
-    render();
-  });
-
-  els.searchInput.addEventListener("input", () => {
-    state.search = els.searchInput.value;
-    if (state.view === "lines") {
-      renderLinesView(getActiveItem());
-    } else if (state.search.trim()) {
-      const text = els.textEditor.value;
-      const idx = text.toLowerCase().indexOf(state.search.trim().toLowerCase());
-      if (idx !== -1) {
-        els.textEditor.focus();
-        els.textEditor.setSelectionRange(idx, idx + state.search.trim().length);
-        els.searchInput.focus();
-      }
+    const item = active;
+    const result = item.result;
+    const src = imageSource(item);
+    if (src && preview.getAttribute("src") !== src) {
+      preview.hidden = false;
+      preview.src = src;
     }
-  });
-
-  els.searchInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && state.view === "editor" && state.search.trim()) {
-      const text = els.textEditor.value;
-      const q = state.search.trim().toLowerCase();
-      const start = els.textEditor.selectionEnd || 0;
-      let idx = text.toLowerCase().indexOf(q, start);
-      if (idx === -1) idx = text.toLowerCase().indexOf(q, 0);
-      if (idx !== -1) {
-        els.textEditor.focus();
-        els.textEditor.setSelectionRange(idx, idx + q.length);
-      }
+    byId("imageLoading").hidden = !item.busy;
+    byId("progress").textContent = item.progress || "";
+    byId("modeSelect").value = item.mode;
+    const languageSelect = byId("scanLanguage");
+    languageSelect.value = item.language;
+    if (!languageSelect.value) languageSelect.selectedIndex = 0;
+    const pages = result?.page_count || 1;
+    byId("pageNav").hidden = pages === 1;
+    byId("pageLabel").textContent = `${item.page + 1} / ${pages}`;
+    byId("prevPageBtn").disabled = item.busy || !item.page;
+    byId("nextPageBtn").disabled = item.busy || item.page + 1 >= pages;
+    byId("imageMeta").textContent = result ?
+      `${result.format} · ${result.width} × ${result.height} px · ${(result.duration_ms / 1000).toFixed(1)} s` : "";
+    for (const id of ["rotateLeftBtn", "rotateRightBtn", "modeSelect", "scanLanguage"]) {
+      byId(id).disabled = item.busy;
     }
-  });
-
-  initTheme();
-
-  // IEEE-winners Shell Controls: Sidebar, Font Scaler, Outdoor High-Contrast
-  const appSidebar = document.getElementById("appSidebar");
-  const sidebarToggleBtn = document.getElementById("sidebarToggleBtn");
-  const brandHomeBtn = document.getElementById("brandHomeBtn");
-  const navStudioBtn = document.getElementById("navStudioBtn");
-  const navUploadBtn = document.getElementById("navUploadBtn");
-  const navPasteBtn = document.getElementById("navPasteBtn");
-  const navHistoryBtn = document.getElementById("navHistoryBtn");
-  const contrastBtn = document.getElementById("contrastBtn");
-
-  if (sidebarToggleBtn && appSidebar) {
-    sidebarToggleBtn.addEventListener("click", () => {
-      appSidebar.classList.toggle("collapsed");
-    });
+    if (editor.value !== item.edited) editor.value = item.edited;
+    editor.readOnly = item.busy || !result;
+    byId("cleanup").disabled = editor.readOnly;
+    byId("viewEditorBtn").setAttribute("aria-pressed", !showLines);
+    byId("viewLinesBtn").setAttribute("aria-pressed", showLines);
+    editor.hidden = showLines;
+    byId("linesContainer").hidden = !showLines;
+    showWarning(item);
+    renderBoxes();
+    setZoom(zoom);
+    updateStats();
+    findMatches();
   }
-  if (brandHomeBtn) {
-    brandHomeBtn.addEventListener("click", () => {
-      state.items = [];
-      state.activeId = null;
+
+  let matchIndex = 0;
+  function findMatches(step = 0) {
+    if (!active) return;
+    const query = byId("searchInput").value.trim().toLowerCase();
+    const status = byId("matches");
+    status.textContent = "";
+    if (showLines) return renderLines(query);
+    if (!query) return;
+    const text = editor.value.toLowerCase();
+    const matches = [];
+    for (let i = text.indexOf(query); i !== -1; i = text.indexOf(query, i + query.length)) matches.push(i);
+    if (!matches.length) {
+      status.textContent = "No matches";
+      return;
+    }
+    matchIndex = step ? (matchIndex + step + matches.length) % matches.length : 0;
+    status.textContent = `${matchIndex + 1}/${matches.length}`;
+    if (step) {
+      const start = matches[matchIndex];
+      editor.focus();
+      editor.setSelectionRange(start, start + query.length);
+      const lineHeight = parseFloat(getComputedStyle(editor).lineHeight);
+      editor.scrollTop = (text.slice(0, start).split("\n").length - 1) * lineHeight - editor.clientHeight / 2;
+    }
+  }
+
+  byId("searchInput").oninput = () => findMatches();
+  byId("searchInput").onkeydown = event => {
+    if (event.key === "Enter") {
+      matchIndex = event.shiftKey ? 0 : -1;
+      findMatches(event.shiftKey ? -1 : 1);
+    }
+  };
+  editor.onkeydown = event => {
+    if (event.key === "F3" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "g")) {
+      event.preventDefault();
+      findMatches(event.shiftKey ? -1 : 1);
+    }
+  };
+  editor.oninput = () => edit(editor.value);
+  byId("viewEditorBtn").onclick = () => { showLines = false; render(); };
+  byId("viewLinesBtn").onclick = () => { showLines = true; render(); };
+  byId("monoToggle").onchange = event => {
+    for (const el of [editor, byId("linesContainer")]) el.classList.toggle("mono", event.target.checked);
+  };
+  byId("cleanup").onchange = event => {
+    const action = event.target.value;
+    event.target.value = "";
+    const text = active.edited;
+    const clean = {
+      join: () => text.trim().split(/\n\s*\n/).map(p => p.replace(/\s+/g, " ")).join("\n\n"),
+      spaces: () => text.split("\n").map(line => line.trim().replace(/[ \t]+/g, " ")).join("\n"),
+      blank: () => text.split("\n").filter(line => line.trim()).join("\n"),
+      reset: () => active.result.text,
+    };
+    if (clean[action]) edit(clean[action]());
+    render();
+  };
+
+  byId("overlayToggle").onchange = renderBoxes;
+  byId("modeSelect").onchange = event => rescan({ mode: event.target.value });
+  byId("scanLanguage").onchange = event => rescan({ language: event.target.value });
+  byId("rotateLeftBtn").onclick = () => rescan({ rotate: (active.rotate + 270) % 360 });
+  byId("rotateRightBtn").onclick = () => rescan({ rotate: (active.rotate + 90) % 360 });
+  byId("prevPageBtn").onclick = () => rescan({ page: active.page - 1 });
+  byId("nextPageBtn").onclick = () => rescan({ page: active.page + 1 });
+  byId("retryBtn").onclick = async () => {
+    if (active.saveError) {
+      active.saveError = "";
+      await flushEdits(active);
       render();
-    });
-  }
-  if (navStudioBtn) {
-    navStudioBtn.addEventListener("click", () => {
-      closeHistoryDrawer();
-    });
-  }
-  if (navUploadBtn) navUploadBtn.addEventListener("click", () => els.fileInput.click());
-  if (navPasteBtn) navPasteBtn.addEventListener("click", pasteFromClipboardButton);
-  if (navHistoryBtn) navHistoryBtn.addEventListener("click", openHistoryDrawer);
+    } else rescan(active.pendingOptions);
+  };
+  byId("brandHomeBtn").onclick = byId("clearQueueBtn").onclick = () => closeItems([...items]);
 
-  document.querySelectorAll(".scale-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const scale = btn.dataset.scale || "normal";
-      document.documentElement.setAttribute("data-font-scale", scale);
-      document.querySelectorAll(".scale-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      localStorage.setItem("pictext_font_scale", scale);
-    });
+  async function copyText(text) {
+    if (!text) return false;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const temp = node("textarea");
+      const previous = document.activeElement;
+      temp.value = text;
+      temp.style.cssText = "position:fixed;opacity:0;inset:0";
+      (document.querySelector("dialog[open]") || document.body).append(temp);
+      temp.select();
+      try {
+        if (!document.execCommand("copy")) throw new Error();
+      } catch {
+        toast("Clipboard access is blocked. Select the text and use Copy.");
+        return false;
+      } finally {
+        temp.remove();
+        previous.focus();
+      }
+    }
+    toast("Text copied");
+    return true;
+  }
+
+  function resetCopyLabel() {
+    clearTimeout(copyTimer);
+    byId("copyAllLabel").textContent = "Copy text";
+  }
+  byId("copyAllBtn").onclick = async () => {
+    if (await copyText(active.edited)) {
+      resetCopyLabel();
+      byId("copyAllLabel").textContent = "Copied!";
+      copyTimer = setTimeout(resetCopyLabel, 1600);
+    }
+  };
+  window.addEventListener("keydown", event => {
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "c" &&
+        active && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      byId("copyAllBtn").click();
+    }
   });
-  const savedScale = localStorage.getItem("pictext_font_scale");
-  if (savedScale) {
-    document.documentElement.setAttribute("data-font-scale", savedScale);
-    document.querySelectorAll(".scale-btn").forEach((b) => b.classList.toggle("active", b.dataset.scale === savedScale));
+  byId("copyAllQueueBtn").onclick = () => copyText(items.filter(item => item.edited.trim())
+    .map(item => `=== ${item.name} ===\n${item.edited.trim()}`).join("\n\n"));
+  byId("downloadTxtBtn").onclick = () => {
+    const link = node("a");
+    link.href = URL.createObjectURL(new Blob([active.edited], { type: "text/plain;charset=utf-8" }));
+    link.download = (active.name.replace(/\.[^.]+$/, "") || "extracted-text") + ".txt";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+
+  async function openRecord(id, copyOnly) {
+    try {
+      let item = items.find(item => item.dbId === id);
+      if (!item) {
+        const result = await PicTextOCR.request("/api/history/" + id);
+        if (!drawer.open) return;
+        item = {
+          dbId: result.id, result, name: result.filename, edited: result.edited_text,
+          language: result.language, mode: result.mode, rotate: result.rotate, page: result.page, save: true,
+        };
+      }
+      if (copyOnly) return copyText(item.edited);
+      if (!items.includes(item)) items.unshift(item);
+      drawer.close();
+      selectItem(item);
+    } catch (error) {
+      toast(error.message);
+    }
   }
 
-  if (contrastBtn) {
-    const savedContrast = localStorage.getItem("pictext_outdoor_contrast") === "1";
-    document.documentElement.classList.toggle("outdoor-contrast", savedContrast);
-    contrastBtn.addEventListener("click", () => {
-      const active = document.documentElement.classList.toggle("outdoor-contrast");
-      localStorage.setItem("pictext_outdoor_contrast", active ? "1" : "0");
-      showToast(active ? "Outdoor High-Contrast ON (WCAG AAA)" : "Outdoor High-Contrast OFF");
-    });
+  async function deleteRecord(record) {
+    if (!confirm(`Delete “${record.filename}” and its saved text from history?`)) return;
+    try {
+      await PicTextOCR.request("/api/history/" + record.id, { method: "DELETE" });
+      const item = items.find(item => item.dbId === record.id);
+      if (item) {
+        dispose(item);
+        items.splice(items.indexOf(item), 1);
+        if (item === active) selectItem(items[0] || null);
+        else render();
+      }
+      loadHistory();
+    } catch (error) {
+      toast(error.message);
+    }
   }
 
-  loadHealth().then(() => fetchHistory());
+  async function loadHistory() {
+    historyRequest?.abort();
+    historyRequest = new AbortController();
+    const query = byId("historySearchInput").value.trim();
+    const list = byId("historyList");
+    list.textContent = "Loading…";
+    try {
+      const data = await PicTextOCR.request("/api/history?compact=1&q=" + encodeURIComponent(query), {
+        signal: historyRequest.signal,
+      });
+      list.replaceChildren();
+      if (!data.items.length) list.textContent = query ? "No matching scans." : "No scans saved in this browser yet.";
+      for (const record of data.items) {
+        const card = node("div", "history-item");
+        const open = node("button", "quiet truncate", record.filename);
+        open.onclick = () => openRecord(record.id, false);
+        const date = new Date(record.created_at).toLocaleDateString();
+        open.append(node("small", "", date + " · " + (record.edited_text || "No text")));
+        const copy = iconButton("copy", "Copy text from " + record.filename, () => openRecord(record.id, true));
+        copy.disabled = !record.edited_text;
+        const remove = node("button", "quiet", "Delete");
+        remove.onclick = () => deleteRecord(record);
+        card.append(open, copy, remove);
+        list.append(card);
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") list.textContent = "History is unavailable. Try again later.";
+    }
+  }
+  byId("historyBtn").onclick = async () => {
+    drawer.showModal();
+    await Promise.all(items.map(flushEdits));
+    if (drawer.open) loadHistory();
+  };
+  byId("historySearchInput").oninput = () => {
+    clearTimeout(historyTimer);
+    historyRequest?.abort();
+    historyTimer = setTimeout(loadHistory, 220);
+  };
+  drawer.onclose = () => {
+    clearTimeout(historyTimer);
+    historyRequest?.abort();
+    byId("historySearchInput").value = "";
+  };
 })();

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 750" width="840" height="750">
+  <rect width="840" height="750" fill="#fdfcff"/>
+  <path stroke="#deddf5" stroke-width="3" d="M0 194H840M0 286H840M0 378H840M0 470H840M0 562H840M0 654H840"/>
+  <path stroke="#faa8b6" stroke-width="4" d="M64 0V750"/>
+  <g fill="#232559" font-family="sans-serif" font-size="42">
+    <text x="105" y="155" font-size="66" font-weight="bold">Meeting notes</text>
+    <text x="105" y="262">Monday, 10 AM</text>
+    <text x="105" y="354">Plan the weekend workshop</text>
+    <text x="105" y="446">Book the library hall</text>
+    <text x="105" y="538">Print 25 copies of the map</text>
+    <text x="105" y="630">Share the final schedule</text>
+  </g>
+</svg>
