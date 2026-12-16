@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 640" width="900" height="640">
+  <rect width="900" height="640" fill="#f8fffc"/>
+  <path fill="#b2f1d8" d="M0 0H900V150H0z"/>
+  <path fill="none" stroke="#50b293" stroke-width="4" stroke-dasharray="12 12" d="M0 470H900"/>
+  <g font-family="sans-serif" fill="#07473c" font-size="48">
+    <text font-weight="bold" x="60" y="102" font-size="64">BOARDING PASS</text>
+    <text x="60" y="254" font-size="58">Delhi to Hyderabad</text>
+    <text x="60" y="345">Flight 245</text><text x="525" y="345">Gate 12</text>
+    <text x="60" y="424">Boarding 08:30</text><text x="525" y="424">Seat 16A</text>
+    <text x="60" y="566" font-size="40">Please arrive 30 minutes early</text>
+  </g>
+</svg>

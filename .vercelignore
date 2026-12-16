@@ -1,5 +1,9 @@
 .venv/
-extension/
+extension/*.js
+extension/*.css
+extension/*.html
+extension/manifest.json
+extension/icons/
 media/
 staticfiles/
 *.sqlite3

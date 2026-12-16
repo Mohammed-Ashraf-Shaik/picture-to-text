@@ -12,6 +12,9 @@ from typing import Any
 import cv2
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
+from pillow_heif import register_heif_opener
+
+register_heif_opener()
 
 # Ensure AVIF plugin is registered if available
 try:
@@ -254,6 +257,22 @@ def _scale_boxes(
     return scaled
 
 
+def _browser_image(image: Image.Image, png: bytes | None = None) -> str:
+    """Keep text graphics lossless and large camera photos small enough for JSON."""
+    if png is None:
+        buf = io.BytesIO()
+        image.save(buf, format="PNG")
+        png = buf.getvalue()
+    if len(png) <= 1_400_000:
+        return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    for quality in (92, 82, 70, 55, 40, 25, 12):
+        buf = io.BytesIO()
+        image.save(buf, format="JPEG", quality=quality)
+        if buf.tell() <= 1_400_000:
+            break
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
 def preprocess_image_bytes(
     raw_bytes: bytes,
     filename: str = "image.png",
@@ -272,6 +291,10 @@ def preprocess_image_bytes(
         if n_frames > 1:
             src.seek(safe_page)
 
+        if src.width * src.height > 50_000_000:
+            raise ValueError("This image exceeds 50 megapixels. Resize it before scanning.")
+        # Downsample before flattening transparent images or making full-size copies.
+        src.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
         oriented = ImageOps.exif_transpose(src)
         rgb_img = _flatten_alpha(oriented)
 
@@ -290,9 +313,12 @@ def preprocess_image_bytes(
     preview_png_bytes = preview_buf.getvalue()
     preview_data_url = (
         f"data:image/png;base64,{base64.b64encode(preview_png_bytes).decode('ascii')}"
-        if include_data_url
+        if include_data_url and not include_ocr_data_url
         else ""
     )
+
+    if include_data_url and include_ocr_data_url:
+        preview_data_url = _browser_image(rgb_img, preview_png_bytes)
 
     ocr_img, scale_x, scale_y = _prepare_ocr_image(
         rgb_img,
@@ -302,9 +328,11 @@ def preprocess_image_bytes(
 
     ocr_data_url = ""
     if include_ocr_data_url:
-        ocr_buf = io.BytesIO()
-        ocr_img.save(ocr_buf, format="PNG", optimize=False)
-        ocr_data_url = f"data:image/png;base64,{base64.b64encode(ocr_buf.getvalue()).decode('ascii')}"
+        ocr_data_url = (
+            preview_data_url
+            if ocr_img is rgb_img and preview_data_url
+            else _browser_image(ocr_img)
+        )
 
     return {
         "filename": filename,
